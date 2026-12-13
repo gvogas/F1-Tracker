@@ -1,0 +1,26 @@
+[
+ {
+  "date": "2024-03-02T15:03:56.545000+00:00",
+  "session_key": 9472,
+  "air_temperature": 18.2,
+  "pressure": 1017.2,
+  "humidity": 49,
+  "wind_direction": 58,
+  "meeting_key": 1229,
+  "rainfall": 0,
+  "wind_speed": 1.5,
+  "track_temperature": 23.8
+ },
+ {
+  "date": "2024-03-02T15:04:56.561000+00:00",
+  "session_key": 9472,
+  "air_temperature": 18.3,
+  "pressure": 1017,
+  "humidity": 49,
+  "wind_direction": 28,
+  "meeting_key": 1229,
+  "rainfall": 0,
+  "wind_speed": 0.9,
+  "track_temperature": 23.8
+ }
+]

@@ -3,3 +3,4 @@ pnpm-lock.yaml
 .superpowers
 .impeccable
 packages/db/drizzle
+packages/shared/test/fixtures

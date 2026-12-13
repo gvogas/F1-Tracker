@@ -1,0 +1,282 @@
+[
+ {
+  "date": "2024-03-02T15:03:50.439000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 0,
+  "meeting_key": 1229,
+  "driver_number": 1,
+  "interval": 0
+ },
+ {
+  "date": "2024-03-02T15:05:19.840000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 0,
+  "meeting_key": 1229,
+  "driver_number": 1,
+  "interval": 0
+ },
+ {
+  "date": "2024-03-02T15:03:49.005000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 0.497,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": null
+ },
+ {
+  "date": "2024-03-02T15:03:51.154000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 0.397,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.064
+ },
+ {
+  "date": "2024-03-02T15:03:52.968000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 0.374,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": null
+ },
+ {
+  "date": "2024-03-02T15:03:57.942000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 0.803,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.154
+ },
+ {
+  "date": "2024-03-02T15:04:02.460000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 1.012,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.292
+ },
+ {
+  "date": "2024-03-02T15:04:05.227000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 0.995,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.326
+ },
+ {
+  "date": "2024-03-02T15:04:07.837000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 0.951,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.355
+ },
+ {
+  "date": "2024-03-02T15:04:12.500000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 1.162,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.231
+ },
+ {
+  "date": "2024-03-02T15:04:15.710000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 1.176,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.16
+ },
+ {
+  "date": "2024-03-02T15:04:20.016000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 1.533,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.268
+ },
+ {
+  "date": "2024-03-02T15:04:23.512000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 1.734,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.332
+ },
+ {
+  "date": "2024-03-02T15:04:29.872000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 1.99,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.396
+ },
+ {
+  "date": "2024-03-02T15:04:33.107000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 1.997,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.384
+ },
+ {
+  "date": "2024-03-02T15:04:39.188000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 2.353,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.505
+ },
+ {
+  "date": "2024-03-02T15:04:42.993000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 2.405,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.589
+ },
+ {
+  "date": "2024-03-02T15:04:45.773000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 2.387,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.598
+ },
+ {
+  "date": "2024-03-02T15:04:48.285000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 2.42,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": null
+ },
+ {
+  "date": "2024-03-02T15:04:52.759000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 2.558,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.694
+ },
+ {
+  "date": "2024-03-02T15:04:55.917000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 2.56,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.681
+ },
+ {
+  "date": "2024-03-02T15:04:58.329000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 2.539,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.67
+ },
+ {
+  "date": "2024-03-02T15:05:03.963000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 2.675,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.716
+ },
+ {
+  "date": "2024-03-02T15:05:06.615000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 2.703,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.739
+ },
+ {
+  "date": "2024-03-02T15:05:09.289000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 2.691,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.749
+ },
+ {
+  "date": "2024-03-02T15:05:11.888000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 2.657,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.754
+ },
+ {
+  "date": "2024-03-02T15:05:16.137000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 2.725,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.72
+ },
+ {
+  "date": "2024-03-02T15:05:21.209000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 2.779,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.819
+ },
+ {
+  "date": "2024-03-02T15:05:22.627000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 2.769,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.825
+ },
+ {
+  "date": "2024-03-02T15:05:25.130000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 2.741,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.827
+ },
+ {
+  "date": "2024-03-02T15:05:27.533000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 2.69,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.823
+ },
+ {
+  "date": "2024-03-02T15:05:29.142000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 2.632,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.804
+ },
+ {
+  "date": "2024-03-02T15:05:31.169000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 2.54,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.789
+ },
+ {
+  "date": "2024-03-02T15:05:35.755000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 2.585,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.77
+ },
+ {
+  "date": "2024-03-02T15:05:39.793000+00:00",
+  "session_key": 9472,
+  "gap_to_leader": 2.661,
+  "meeting_key": 1229,
+  "driver_number": 11,
+  "interval": 0.786
+ }
+]
