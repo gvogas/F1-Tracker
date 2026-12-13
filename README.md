@@ -20,6 +20,28 @@ pnpm test
 
 On Windows, Testcontainers needs Docker's `resources\bin` directory on `PATH`. The Docker Desktop installer normally adds it; restart your terminal after installing.
 
+## Data sources
+
+| Source                                                          | Used for                                                             |
+| --------------------------------------------------------------- | -------------------------------------------------------------------- |
+| F1 Live Timing SignalR                                          | Live timing. Unofficial.                                             |
+| OpenF1 (free tier)                                              | Historical sessions and telemetry. Never polled during live windows. |
+| Jolpica                                                         | Schedule, results and standings.                                     |
+| Open-Meteo                                                      | Weather forecasts.                                                   |
+| [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) | Circuit outlines (MIT).                                              |
+
+## Backfill
+
+Load historical data into a local database:
+
+```sh
+docker compose up -d
+pnpm --filter @slipstream/db migrate
+pnpm --filter @slipstream/worker backfill --from 2024 --to 2024
+```
+
+Expect roughly 30-60 minutes per season because of upstream rate limits. Re-runs skip work that already succeeded; pass `--force` to redo it.
+
 ---
 
 Unofficial. Not associated with Formula 1 companies. F1 and related marks are trademarks of Formula One Licensing B.V.
