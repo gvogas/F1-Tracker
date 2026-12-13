@@ -7,6 +7,7 @@ import { schema } from "@slipstream/db";
 import { startTestDb } from "@slipstream/db/testing";
 import { formatLapTime } from "@slipstream/shared";
 import { createUpstreamClient } from "../upstream/client.js";
+import { memoizeClient } from "../upstream/memo.js";
 import { syncSessionLight } from "./syncSessionLight.js";
 
 const {
@@ -228,6 +229,54 @@ describe("syncSessionLight", () => {
     const [row] = await testDb.db.select().from(ingestionRuns);
     expect(row?.status).toBe("failed");
     expect(await count()).toEqual(before);
+  });
+
+  it("succeeds on re-run once the upstream failure clears", async () => {
+    server.use(...openf1Routes({ race_control: new Response(null, { status: 500 }) }));
+    await expect(run(fastFail)).rejects.toThrow(/500/);
+    server.resetHandlers();
+    server.use(...openf1Routes(), ...jolpicaRoutes());
+    const r = await run();
+    expect(r).toMatchObject({ raceControl: fx("race_control").length });
+    expect(await count()).toMatchObject({
+      raceControl: fx("race_control").length,
+      weather: fx("weather").length,
+    });
+    const runs = await testDb.db
+      .select()
+      .from(ingestionRuns)
+      .where(eq(ingestionRuns.job, "sync:session-light"));
+    expect(runs.map((x) => x.status).sort()).toEqual(["failed", "succeeded"]);
+  });
+
+  it("fetches each Jolpica path once across sessions of a round via the memoised client", async () => {
+    await testDb.db.insert(sessions).values({
+      sessionKey: 9473,
+      meetingKey: 1229,
+      kind: "practice",
+      name: "Practice 1",
+      startsAt: new Date("2024-03-01T11:30:00Z"),
+      endsAt: new Date("2024-03-01T12:30:00Z"),
+    });
+    const hits = new Map<string, number>();
+    server.use(
+      http.get(/api\.jolpi\.ca/, ({ request }) => {
+        const p = new URL(request.url).pathname;
+        hits.set(p, (hits.get(p) ?? 0) + 1);
+        const name = p.includes("drivers")
+          ? "drivers-2024"
+          : p.includes("constructors")
+            ? "constructors-2024"
+            : "results-2024-r1";
+        return HttpResponse.json(fixture(`jolpica/${name}.json`));
+      }),
+    );
+    const memo = memoizeClient(jolpica);
+    for (const key of [9472, 9473]) {
+      await syncSessionLight({ db: testDb.db, openf1, jolpica: memo, log: silent }, key);
+    }
+    expect([...hits.values()]).toEqual([1, 1, 1]);
+    expect(hits.size).toBe(3);
   });
 
   it("fails on a fresh session without writing any laps", async () => {

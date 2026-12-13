@@ -98,7 +98,8 @@ export function createUpstreamClient(opts: UpstreamClientOptions): UpstreamClien
             if (!parsed.success) throw new UpstreamSchemaError(name, path, parsed.error.issues);
             return parsed.data;
           }
-          await res.body?.cancel();
+          // Fire-and-forget: a cancel rejection or hang must never mask the HTTP status.
+          void res.body?.cancel().catch(() => {});
           if (res.status !== 429 && res.status < 500) {
             throw new UpstreamHttpError(name, path, res.status);
           }

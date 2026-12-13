@@ -99,14 +99,24 @@ export async function syncCalendar(
           dateStart: new Date(m.date_start),
         };
       });
-      const sessionValues = sessionRows.map((s) => ({
-        sessionKey: s.session_key,
-        meetingKey: s.meeting_key,
-        kind: mapSessionKind(s.session_name, s.session_type),
-        name: s.session_name,
-        startsAt: new Date(s.date_start),
-        endsAt: new Date(s.date_end),
-      }));
+      const sessionValues: Array<typeof sessions.$inferInsert> = [];
+      for (const s of sessionRows) {
+        let kind: ReturnType<typeof mapSessionKind>;
+        try {
+          kind = mapSessionKind(s.session_name, s.session_type);
+        } catch {
+          ctx.log.warn(`skipping session ${s.session_key}: unknown name "${s.session_name}"`);
+          continue;
+        }
+        sessionValues.push({
+          sessionKey: s.session_key,
+          meetingKey: s.meeting_key,
+          kind,
+          name: s.session_name,
+          startsAt: new Date(s.date_start),
+          endsAt: new Date(s.date_end),
+        });
+      }
 
       await db.transaction(async (tx) => {
         const cs = [...circuitRows.values()];

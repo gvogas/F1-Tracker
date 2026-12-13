@@ -1,20 +1,14 @@
-import { eq } from "drizzle-orm";
-import { createDb, schema } from "@slipstream/db";
+import { createDb } from "@slipstream/db";
 import { startBoss } from "./boss.js";
 import { EnvError, loadWorkerEnv } from "./env.js";
-import { syncCalendar } from "./jobs/syncCalendar.js";
-import { syncForecasts } from "./jobs/syncForecasts.js";
-import { syncSessionLight } from "./jobs/syncSessionLight.js";
-import { syncStandings } from "./jobs/syncStandings.js";
 import {
-  CALENDAR_CRON,
-  FORECASTS_CRON,
-  enqueuePostSessionJobs,
-  ensureQueues,
-  queueName,
-  selectForecastMeetings,
-} from "./schedule.js";
-import { createUpstreamClient } from "./upstream/client.js";
+  handleCalendar,
+  handleForecasts,
+  handleSessionLight,
+  handleStandings,
+} from "./handlers.js";
+import { CALENDAR_CRON, FORECASTS_CRON, ensureQueues, queueName } from "./schedule.js";
+import { createClients } from "./upstream/clients.js";
 
 try {
   const env = loadWorkerEnv(process.env);
@@ -22,50 +16,21 @@ try {
   const { db } = client;
   const boss = await startBoss(env.DATABASE_URL);
 
-  const openf1 = createUpstreamClient({
-    name: "openf1",
-    baseUrl: "https://api.openf1.org/v1",
-    limits: { perSecond: env.OPENF1_RPS, perMinute: env.OPENF1_RPM },
-  });
-  const jolpica = createUpstreamClient({
-    name: "jolpica",
-    baseUrl: "https://api.jolpi.ca/ergast/f1",
-    limits: { perSecond: env.JOLPICA_RPS, perHour: env.JOLPICA_RPH },
-  });
-  const openmeteo = createUpstreamClient({
-    name: "openmeteo",
-    baseUrl: "https://api.open-meteo.com",
-    limits: { perSecond: 5 },
-  });
+  const deps = { db, sender: boss, ...createClients(env) };
 
   await ensureQueues(boss);
 
   // Job functions record ingestion_runs themselves via runJob; handlers rethrow so pg-boss retries.
-  await boss.work(queueName("sync:calendar"), async () => {
-    await syncCalendar({ db, openf1, jolpica }, new Date().getUTCFullYear());
-    await enqueuePostSessionJobs(db, boss, new Date());
-  });
+  await boss.work(queueName("sync:calendar"), () => handleCalendar(deps));
   await boss.work(queueName("sync:forecasts"), async () => {
-    for (const meetingKey of await selectForecastMeetings(db, new Date())) {
-      await syncForecasts({ db, openmeteo }, meetingKey);
-    }
+    await handleForecasts(deps);
   });
-  await boss.work<{ sessionKey: number }>(queueName("sync:session-light"), async (jobs) => {
-    for (const job of jobs) await syncSessionLight({ db, openf1, jolpica }, job.data.sessionKey);
-  });
-  await boss.work<{ sessionKey: number }>(queueName("sync:standings"), async (jobs) => {
-    for (const job of jobs) {
-      const [row] = await db
-        .select({ season: schema.meetings.season, round: schema.meetings.round })
-        .from(schema.sessions)
-        .innerJoin(schema.meetings, eq(schema.meetings.meetingKey, schema.sessions.meetingKey))
-        .where(eq(schema.sessions.sessionKey, job.data.sessionKey));
-      if (!row || row.round === null) {
-        throw new Error(`no season/round for session ${job.data.sessionKey}`);
-      }
-      await syncStandings({ db, jolpica }, row.season, row.round);
-    }
-  });
+  await boss.work<{ sessionKey: number }>(queueName("sync:session-light"), (jobs) =>
+    handleSessionLight(deps, jobs),
+  );
+  await boss.work<{ sessionKey: number }>(queueName("sync:standings"), (jobs) =>
+    handleStandings(deps, jobs),
+  );
 
   await boss.schedule(queueName("sync:calendar"), CALENDAR_CRON, null, { tz: "UTC" });
   await boss.schedule(queueName("sync:forecasts"), FORECASTS_CRON, null, { tz: "UTC" });

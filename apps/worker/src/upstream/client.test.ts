@@ -143,7 +143,7 @@ describe("upstream client", () => {
     server.use(
       http.get(`${BASE}/missing`, () => {
         n++;
-        return new HttpResponse(null, { status: 404 });
+        return HttpResponse.json({ detail: "No results found." }, { status: 404 });
       }),
     );
     const err = await make()

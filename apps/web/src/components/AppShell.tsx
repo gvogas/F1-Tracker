@@ -36,7 +36,7 @@ export function AppShell() {
       <main className="flex-1 p-[18px]">
         <Outlet />
       </main>
-      <footer className="border-t border-line bg-bg-1 px-[18px] py-3 text-[11px] text-dim">
+      <footer className="border-t border-line bg-bg-1 px-[18px] py-3 text-[11px] text-muted">
         {DISCLAIMER}
       </footer>
     </div>

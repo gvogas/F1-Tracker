@@ -6,7 +6,8 @@ import { isDeferred } from "./jobs/runJob.js";
 import { syncCalendar } from "./jobs/syncCalendar.js";
 import { syncSessionLight } from "./jobs/syncSessionLight.js";
 import { syncStandings } from "./jobs/syncStandings.js";
-import { createUpstreamClient } from "./upstream/client.js";
+import { createClients } from "./upstream/clients.js";
+import { memoizeClient } from "./upstream/memo.js";
 
 const { sessions, meetings, ingestionRuns } = schema;
 
@@ -85,16 +86,9 @@ async function main(): Promise<void> {
   const env = loadWorkerEnv(process.env);
   const client = createDb(env.DATABASE_URL);
   const { db } = client;
-  const openf1 = createUpstreamClient({
-    name: "openf1",
-    baseUrl: "https://api.openf1.org/v1",
-    limits: { perSecond: env.OPENF1_RPS, perMinute: env.OPENF1_RPM },
-  });
-  const jolpica = createUpstreamClient({
-    name: "jolpica",
-    baseUrl: "https://api.jolpi.ca/ergast/f1",
-    limits: { perSecond: env.JOLPICA_RPS, perHour: env.JOLPICA_RPH },
-  });
+  const { openf1, jolpica: rawJolpica } = createClients(env);
+  // One memo for the whole run: season drivers/constructors and round results repeat per session.
+  const jolpica = memoizeClient(rawJolpica);
   const deps = { db, openf1, jolpica };
 
   const tally = { done: 0, skipped: 0, deferred: 0, failed: 0 };

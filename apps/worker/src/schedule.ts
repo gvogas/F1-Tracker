@@ -1,10 +1,15 @@
-import { and, asc, between, gt } from "drizzle-orm";
+import { and, asc, eq, gt, lte, sql } from "drizzle-orm";
 import type { PgBoss } from "pg-boss";
 import { schema, type Db } from "@slipstream/db";
+import { isDeferred } from "./jobs/runJob.js";
 
-const { sessions, meetings } = schema;
+const { sessions, meetings, circuits } = schema;
 
-export type QueueAdmin = Pick<PgBoss, "getQueue" | "deleteQueue" | "createQueue">;
+export type QueueAdmin = Pick<PgBoss, "getQueue" | "deleteQueue" | "createQueue" | "updateQueue">;
+
+const BASE_QUEUE_OPTIONS = { retryDelay: 300, retryBackoff: true, expireInSeconds: 3600 };
+/** Jolpica publishes a round's standings some hours after the race; retry for ~a day. */
+const STANDINGS_QUEUE_OPTIONS = { ...BASE_QUEUE_OPTIONS, retryLimit: 12, retryDelay: 1800 };
 
 /**
  * pg-boss only enforces (name, singleton_key) uniqueness on queues with the "short"
@@ -15,13 +20,21 @@ export type QueueAdmin = Pick<PgBoss, "getQueue" | "deleteQueue" | "createQueue"
  * by the next sync:calendar run).
  */
 export async function ensureQueues(boss: QueueAdmin): Promise<void> {
-  for (const job of ["sync:calendar", "sync:forecasts"]) await boss.createQueue(queueName(job));
-  for (const job of ["sync:session-light", "sync:standings"]) {
+  const ensure = async (job: string, policy: "short" | undefined, options: object) => {
     const name = queueName(job);
     const existing = await boss.getQueue(name);
-    if (existing && existing.policy !== "short") await boss.deleteQueue(name);
-    await boss.createQueue(name, { policy: "short" });
-  }
+    if (existing && policy && existing.policy !== policy) {
+      await boss.deleteQueue(name);
+    } else if (existing) {
+      await boss.updateQueue(name, options);
+      return;
+    }
+    await boss.createQueue(name, { ...(policy ? { policy } : {}), ...options });
+  };
+  await ensure("sync:calendar", undefined, BASE_QUEUE_OPTIONS);
+  await ensure("sync:forecasts", undefined, BASE_QUEUE_OPTIONS);
+  await ensure("sync:session-light", "short", BASE_QUEUE_OPTIONS);
+  await ensure("sync:standings", "short", STANDINGS_QUEUE_OPTIONS);
 }
 
 export interface PlannedJob {
@@ -96,12 +109,70 @@ export async function enqueuePostSessionJobs(
   return count;
 }
 
-/** Meeting keys whose date_start falls within [now, now + 7 days], soonest first. */
+/**
+ * Meetings worth a forecast: circuit coordinates known, starting within the next 7 days
+ * (or already started), and not yet over (latest session end >= now). Soonest first.
+ */
 export async function selectForecastMeetings(db: Db, now: Date): Promise<number[]> {
   const rows = await db
     .select({ meetingKey: meetings.meetingKey })
     .from(meetings)
-    .where(and(between(meetings.dateStart, now, new Date(now.getTime() + 7 * DAY_MS))))
+    .innerJoin(circuits, eq(circuits.id, meetings.circuitId))
+    .innerJoin(sessions, eq(sessions.meetingKey, meetings.meetingKey))
+    .where(
+      and(
+        sql`${circuits.lat} is not null`,
+        sql`${circuits.lng} is not null`,
+        lte(meetings.dateStart, new Date(now.getTime() + 7 * DAY_MS)),
+      ),
+    )
+    .groupBy(meetings.meetingKey, meetings.dateStart)
+    .having(sql`max(${sessions.endsAt}) >= ${now.toISOString()}`)
     .orderBy(asc(meetings.dateStart));
   return rows.map((r) => r.meetingKey);
+}
+
+/**
+ * Re-sends a job that deferred itself (live window). Called from inside the handler, so the
+ * current job is active and the "short" policy admits a new created job with the same key.
+ */
+export async function requeueDeferred(
+  sender: JobSender,
+  job: string,
+  data: object,
+  key: string,
+  result: unknown,
+): Promise<boolean> {
+  if (!isDeferred(result)) return false;
+  await sender.send(queueName(job), data, { startAfter: result.deferredUntil, singletonKey: key });
+  return true;
+}
+
+/** Enqueues sync:session-light (now) for every session of the meeting that owns `sessionKey`. */
+export async function enqueueMeetingSessionLight(
+  db: Db,
+  sender: JobSender,
+  sessionKey: number,
+  now: Date,
+): Promise<number> {
+  const [own] = await db
+    .select({ meetingKey: sessions.meetingKey })
+    .from(sessions)
+    .where(eq(sessions.sessionKey, sessionKey));
+  if (!own) return 0;
+  const all = await db
+    .select({ sessionKey: sessions.sessionKey })
+    .from(sessions)
+    .where(eq(sessions.meetingKey, own.meetingKey));
+  for (const s of all) {
+    await sender.send(
+      queueName("sync:session-light"),
+      { sessionKey: s.sessionKey },
+      {
+        startAfter: now,
+        singletonKey: `sync:session-light:${s.sessionKey}`,
+      },
+    );
+  }
+  return all.length;
 }

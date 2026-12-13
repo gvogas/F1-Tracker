@@ -3,7 +3,7 @@ import { z } from "zod";
 const schema = z.object({
   DATABASE_URL: z.url(),
   OPENF1_RPS: z.coerce.number().int().positive().default(3),
-  OPENF1_RPM: z.coerce.number().int().positive().default(30),
+  OPENF1_RPM: z.coerce.number().int().positive().default(20),
   JOLPICA_RPS: z.coerce.number().int().positive().default(4),
   JOLPICA_RPH: z.coerce.number().int().positive().default(200),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),

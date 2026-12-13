@@ -13,10 +13,23 @@ export interface SyncStandingsDeps {
   log?: Logger;
 }
 
+export class StandingsNotPublishedError extends Error {
+  constructor(season: number, round: number) {
+    super(`standings for ${season} round ${round} are not published yet`);
+    this.name = "StandingsNotPublishedError";
+  }
+}
+
+export interface SyncStandingsOptions {
+  /** Scheduled path: throw (so pg-boss retries) when Jolpica has no rows for this round yet. */
+  requirePublished?: boolean;
+}
+
 export async function syncStandings(
   deps: SyncStandingsDeps,
   season: number,
   round: number,
+  options: SyncStandingsOptions = {},
 ): Promise<{ drivers: number; constructors: number }> {
   const { db, jolpica, log = consoleLogger } = deps;
 
@@ -51,6 +64,10 @@ export async function syncStandings(
         points: Number(s.points),
         wins: Number(s.wins),
       }));
+
+      if (options.requirePublished && driverRows.length === 0) {
+        throw new StandingsNotPublishedError(season, round);
+      }
 
       await db.transaction(async (tx) => {
         if (driverRows.length > 0) {

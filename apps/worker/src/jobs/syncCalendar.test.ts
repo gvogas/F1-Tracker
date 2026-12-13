@@ -70,7 +70,17 @@ describe("syncCalendar", () => {
     syncCalendar({ db: testDb.db, openf1, jolpica, log: silent, ...(now ? { now } : {}) }, 2023);
 
   it("upserts every OpenF1 meeting and session", async () => {
+    let jolpicaHits = 0;
+    server.use(
+      http.get("https://api.jolpi.ca/ergast/f1/2023.json", () => {
+        jolpicaHits++;
+        return HttpResponse.json(fixture("jolpica/schedule-2023.json"));
+      }),
+    );
     const result = await run();
+    // Positive interception check: /meetings + /sessions each hit once, Jolpica once.
+    expect(openf1Hits).toBe(2);
+    expect(jolpicaHits).toBe(1);
     expect(result).toEqual({ meetings: meetings2023.length, sessions: sessions2023.length });
     expect(await testDb.db.select().from(meetings)).toHaveLength(meetings2023.length);
     expect(await testDb.db.select().from(sessions)).toHaveLength(sessions2023.length);
@@ -115,6 +125,20 @@ describe("syncCalendar", () => {
     await run();
     expect(await counts()).toEqual(first);
     expect(first[2]).toBeGreaterThan(15);
+  });
+
+  it("warns and skips a session with an unknown name instead of aborting the season", async () => {
+    const bogus = { ...sessions2023[0]!, session_key: 999999, session_name: "Warm-up Lap Party" };
+    server.use(
+      http.get("https://api.openf1.org/v1/sessions", () =>
+        HttpResponse.json([...sessions2023, bogus]),
+      ),
+    );
+    const warnings: string[] = [];
+    const log = { ...silent, warn: (m: string) => void warnings.push(m) };
+    const result = await syncCalendar({ db: testDb.db, openf1, jolpica, log }, 2023);
+    expect(result).toEqual({ meetings: meetings2023.length, sessions: sessions2023.length });
+    expect(warnings.some((w) => w.includes("999999"))).toBe(true);
   });
 
   it("defers without calling OpenF1 inside a live window", async () => {

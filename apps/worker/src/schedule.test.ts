@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { PgBoss } from "pg-boss";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { schema } from "@slipstream/db";
@@ -6,6 +7,7 @@ import {
   enqueuePostSessionJobs,
   ensureQueues,
   planPostSessionJobs,
+  requeueDeferred,
   selectForecastMeetings,
   type JobSender,
 } from "./schedule.js";
@@ -57,12 +59,39 @@ describe("db-backed scheduling helpers", () => {
   beforeEach(async () => {
     await testDb.db.delete(schema.sessions);
     await testDb.db.delete(schema.meetings);
+    await testDb.db.delete(schema.circuits);
   });
 
-  async function seedMeeting(meetingKey: number, dateStart: Date) {
-    await testDb.db
-      .insert(schema.meetings)
-      .values({ meetingKey, season: 2024, round: meetingKey, name: `M${meetingKey}`, dateStart });
+  async function seedMeeting(
+    meetingKey: number,
+    dateStart: Date,
+    opts: { circuit?: boolean; endsAt?: Date } = {},
+  ) {
+    const { circuit = true, endsAt } = opts;
+    if (circuit) {
+      await testDb.db
+        .insert(schema.circuits)
+        .values({ id: "c1", name: "C1", lat: 1, lng: 2 })
+        .onConflictDoNothing();
+    }
+    await testDb.db.insert(schema.meetings).values({
+      meetingKey,
+      season: 2024,
+      round: meetingKey,
+      name: `M${meetingKey}`,
+      dateStart,
+      circuitId: circuit ? "c1" : null,
+    });
+    if (endsAt) {
+      await testDb.db.insert(schema.sessions).values({
+        sessionKey: meetingKey * 100,
+        meetingKey,
+        kind: "race",
+        name: "Race",
+        startsAt: new Date(endsAt.getTime() - 2 * H),
+        endsAt,
+      });
+    }
   }
 
   it("enqueues only future sessions with singleton keys and startAfter", async () => {
@@ -105,13 +134,17 @@ describe("db-backed scheduling helpers", () => {
     expect(light11?.options.startAfter).toEqual(new Date(now.getTime() + 2 * H + 45 * 60_000));
   });
 
-  it("selects meetings starting within the next 7 days", async () => {
+  it("selects upcoming and in-progress meetings with coordinates, not finished or testing ones", async () => {
     const d = 24 * H;
-    await seedMeeting(1, new Date(now.getTime() - d));
-    await seedMeeting(2, new Date(now.getTime() + 3 * d));
-    await seedMeeting(3, new Date(now.getTime() + 7 * d));
-    await seedMeeting(4, new Date(now.getTime() + 8 * d));
-    expect(await selectForecastMeetings(testDb.db, now)).toEqual([2, 3]);
+    const at = (days: number) => new Date(now.getTime() + days * d);
+    await seedMeeting(1, at(-5), { endsAt: at(-3) }); // finished
+    await seedMeeting(2, at(3), { endsAt: at(5) }); // upcoming
+    await seedMeeting(3, at(7), { endsAt: at(9) }); // exactly 7d out
+    await seedMeeting(4, at(8), { endsAt: at(10) }); // too far
+    await seedMeeting(5, at(-1), { endsAt: new Date(now.getTime() + H) }); // in progress
+    await seedMeeting(6, at(2), { endsAt: at(4), circuit: false }); // testing, no circuit
+    await seedMeeting(7, at(2)); // no sessions
+    expect(await selectForecastMeetings(testDb.db, now)).toEqual([5, 2, 3]);
   });
 });
 
@@ -126,6 +159,45 @@ describe("ensureQueues", () => {
   afterAll(async () => {
     await boss?.stop({ graceful: false });
     await testDb?.stop();
+  });
+
+  it("applies retry and expiry options, standings with a long retry window", async () => {
+    await ensureQueues(boss);
+    for (const q of ["sync.calendar", "sync.forecasts", "sync.session-light"]) {
+      expect(await boss.getQueue(q)).toMatchObject({
+        retryDelay: 300,
+        retryBackoff: true,
+        expireInSeconds: 3600,
+      });
+    }
+    expect(await boss.getQueue("sync.standings")).toMatchObject({
+      retryLimit: 12,
+      retryDelay: 1800,
+      retryBackoff: true,
+      expireInSeconds: 3600,
+    });
+  });
+
+  it("requeueDeferred re-sends an active job after deferredUntil with the same singleton key", async () => {
+    await ensureQueues(boss);
+    const key = "sync:session-light:42";
+    await boss.send("sync.session-light", { sessionKey: 42 }, { singletonKey: key });
+    const [active] = await boss.fetch("sync.session-light");
+    expect(active).toBeDefined();
+    const until = new Date(Date.now() + 2 * 3_600_000);
+    const sent = await requeueDeferred(boss, "sync:session-light", { sessionKey: 42 }, key, {
+      deferredUntil: until,
+    });
+    expect(sent).toBe(true);
+    const rows = await testDb.db.execute(
+      sql`select state, start_after from pgboss.job where name = 'sync.session-light' and singleton_key = ${key} and state = 'created'`,
+    );
+    expect(rows).toHaveLength(1);
+    expect(new Date((rows[0] as { start_after: string }).start_after).getTime()).toBe(
+      until.getTime(),
+    );
+    // Non-deferred results are not re-sent.
+    expect(await requeueDeferred(boss, "sync:session-light", {}, key, { laps: 1 })).toBe(false);
   });
 
   it("dedupes post-session jobs by singletonKey, even on a pre-existing standard queue", async () => {
