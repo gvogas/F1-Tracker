@@ -58,6 +58,7 @@ export const JolpicaResult = z.looseObject({
   grid: z.string(),
   laps: z.string(),
   status: z.string(),
+  Time: z.looseObject({ millis: z.string().optional(), time: z.string().optional() }).optional(),
 });
 
 export const JolpicaSchedule = z
@@ -75,6 +76,21 @@ export const JolpicaResults = z
     }),
   })
   .transform((v) => v.MRData.RaceTable.Races);
+
+export const JolpicaSprintResults = z
+  .looseObject({
+    MRData: z.looseObject({
+      RaceTable: z.looseObject({
+        Races: z.array(JolpicaRace.extend({ SprintResults: z.array(JolpicaResult) })),
+      }),
+    }),
+  })
+  .transform((v) =>
+    v.MRData.RaceTable.Races.map(({ SprintResults, ...race }) => ({
+      ...race,
+      Results: SprintResults,
+    })),
+  );
 
 const DriverStanding = z.looseObject({
   position: z.string().optional(),

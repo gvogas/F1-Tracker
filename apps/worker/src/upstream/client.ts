@@ -59,7 +59,8 @@ function parseRetryAfter(value: string | null): number | undefined {
 
 export function createUpstreamClient(opts: UpstreamClientOptions): UpstreamClient {
   const { name, baseUrl, limits, maxRetries = 4 } = opts;
-  const doFetch = opts.fetch ?? fetch;
+  // Late-bound so test interceptors (msw) that patch globalThis.fetch after creation still apply.
+  const doFetch: typeof fetch = opts.fetch ?? ((input, init) => fetch(input, init));
   const random = opts.random ?? Math.random;
   const limiter = createRateLimiter(limits);
 

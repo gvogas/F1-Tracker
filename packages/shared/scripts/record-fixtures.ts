@@ -51,6 +51,11 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (process.argv[2] === "results-2024-r1") {
+    save("jolpica", "results-2024-r1", await jolpica("2024/1/results.json?limit=100"));
+    return;
+  }
+
   // --- OpenF1: whole-list fixtures
   save("openf1", "meetings-2023", await openf1("meetings?year=2023"));
   save("openf1", "sessions-2023", await openf1("sessions?year=2023"));
@@ -120,6 +125,7 @@ async function main(): Promise<void> {
   // --- Jolpica
   save("jolpica", "schedule-2023", await jolpica("2023.json?limit=100"));
   save("jolpica", "schedule-2024", await jolpica("2024.json?limit=100"));
+  save("jolpica", "results-2024-r1", await jolpica("2024/1/results.json?limit=100"));
   save("jolpica", "results-2024-r2", await jolpica("2024/2/results.json?limit=100"));
   save(
     "jolpica",

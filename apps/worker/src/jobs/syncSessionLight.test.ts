@@ -1,0 +1,287 @@
+import { readFileSync } from "node:fs";
+import { eq } from "drizzle-orm";
+import { http, HttpResponse, type JsonBodyType } from "msw";
+import { setupServer } from "msw/node";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { schema } from "@slipstream/db";
+import { startTestDb } from "@slipstream/db/testing";
+import { formatLapTime } from "@slipstream/shared";
+import { createUpstreamClient } from "../upstream/client.js";
+import { syncSessionLight } from "./syncSessionLight.js";
+
+const {
+  drivers,
+  teams,
+  meetings,
+  sessions,
+  sessionEntries,
+  unresolvedEntries,
+  laps,
+  stints,
+  pitStops,
+  timingSamples,
+  raceControl,
+  weather,
+  results,
+  ingestionRuns,
+} = schema;
+
+function fixture(path: string): JsonBodyType {
+  const url = new URL(`../../../../packages/shared/test/fixtures/${path}`, import.meta.url);
+  return JSON.parse(readFileSync(url, "utf8")) as JsonBodyType;
+}
+
+const OF1 = "https://api.openf1.org/v1";
+const JOL = "https://api.jolpi.ca/ergast/f1";
+const fx = (name: string) => fixture(`openf1/${name}-9472.json`) as Array<Record<string, unknown>>;
+const lapFx = fx("laps");
+const emptyRaces = { MRData: { RaceTable: { Races: [] } } };
+
+type Body = JsonBodyType;
+const openf1Routes = (over: Record<string, Body | Response> = {}) =>
+  ["drivers", "laps", "stints", "pit", "intervals", "race_control", "weather"].map((ep) =>
+    http.get(`${OF1}/${ep}`, () => {
+      openf1Hits++;
+      const body = over[ep] ?? fx(ep);
+      return body instanceof Response ? body : HttpResponse.json(body);
+    }),
+  );
+const jolpicaRoutes = () => [
+  http.get(`${JOL}/2024/drivers.json`, () =>
+    HttpResponse.json(fixture("jolpica/drivers-2024.json")),
+  ),
+  http.get(`${JOL}/2024/constructors.json`, () =>
+    HttpResponse.json(fixture("jolpica/constructors-2024.json")),
+  ),
+  http.get(`${JOL}/2024/1/results.json`, () =>
+    HttpResponse.json(fixture("jolpica/results-2024-r1.json")),
+  ),
+];
+
+let openf1Hits = 0;
+const server = setupServer();
+const silent = { info() {}, warn() {}, error() {} };
+
+describe("syncSessionLight", () => {
+  let testDb: Awaited<ReturnType<typeof startTestDb>>;
+  const limits = { perSecond: 1000 };
+  const openf1 = createUpstreamClient({ name: "openf1", baseUrl: OF1, limits });
+  const fastFail = createUpstreamClient({ name: "openf1", baseUrl: OF1, limits, maxRetries: 1 });
+  const jolpica = createUpstreamClient({ name: "jolpica", baseUrl: JOL, limits });
+
+  beforeAll(async () => {
+    testDb = await startTestDb();
+    server.listen({ onUnhandledRequest: "error" });
+  });
+  afterAll(async () => {
+    server.close();
+    await testDb?.stop();
+  });
+  beforeEach(async () => {
+    openf1Hits = 0;
+    const db = testDb.db;
+    await db.delete(sessions);
+    await db.delete(meetings);
+    await db.delete(drivers);
+    await db.delete(teams);
+    await db.delete(ingestionRuns);
+    await seed(1, "race");
+    server.use(...openf1Routes(), ...jolpicaRoutes());
+  });
+  afterEach(() => server.resetHandlers());
+
+  async function seed(round: number | null, kind: "race" | "sprint" | "practice") {
+    await testDb.db.delete(sessions);
+    await testDb.db.delete(meetings);
+    await testDb.db.insert(meetings).values({
+      meetingKey: 1229,
+      season: 2024,
+      round,
+      name: "Bahrain Grand Prix",
+      dateStart: new Date("2024-02-29T11:30:00Z"),
+    });
+    await testDb.db.insert(sessions).values({
+      sessionKey: 9472,
+      meetingKey: 1229,
+      kind,
+      name: "Race",
+      startsAt: new Date("2024-03-02T15:00:00Z"),
+      endsAt: new Date("2024-03-02T17:00:00Z"),
+    });
+  }
+
+  const run = (client = openf1, now?: () => Date) =>
+    syncSessionLight(
+      { db: testDb.db, openf1: client, jolpica, log: silent, ...(now ? { now } : {}) },
+      9472,
+    );
+  const count = async () => ({
+    laps: (await testDb.db.select().from(laps)).length,
+    stints: (await testDb.db.select().from(stints)).length,
+    pits: (await testDb.db.select().from(pitStops)).length,
+    samples: (await testDb.db.select().from(timingSamples)).length,
+    raceControl: (await testDb.db.select().from(raceControl)).length,
+    weather: (await testDb.db.select().from(weather)).length,
+    results: (await testDb.db.select().from(results)).length,
+  });
+
+  it("stores laps, stints, pits, samples, race control, weather and results", async () => {
+    const r = await run();
+    const resolvedLaps = lapFx.filter((l) => l.driver_number === 1 || l.driver_number === 11);
+    expect(r).toMatchObject({
+      laps: resolvedLaps.length,
+      stints: fx("stints").length,
+      pits: 4,
+      samples: fx("intervals").length,
+      raceControl: fx("race_control").length,
+      weather: fx("weather").length,
+      results: 20,
+    });
+    expect(await count()).toEqual({
+      laps: r && "laps" in r ? r.laps : -1,
+      stints: fx("stints").length,
+      pits: 4,
+      samples: fx("intervals").length,
+      raceControl: fx("race_control").length,
+      weather: fx("weather").length,
+      results: 20,
+    });
+  });
+
+  it("writes entries, drivers and teams with colours", async () => {
+    await run();
+    const entries = await testDb.db.select().from(sessionEntries);
+    expect(entries.length).toBeGreaterThanOrEqual(18);
+    const ver = entries.find((e) => e.driverNumber === 1);
+    expect(ver).toMatchObject({ driverId: "max_verstappen", teamId: "red_bull" });
+    const [d] = await testDb.db.select().from(drivers).where(eq(drivers.id, "max_verstappen"));
+    expect(d).toMatchObject({ code: "VER", firstName: "Max", lastName: "Verstappen" });
+    const [t] = await testDb.db.select().from(teams).where(eq(teams.id, "red_bull"));
+    expect(t?.colour).toBe("#3671c6");
+  });
+
+  it("maps lap, interval, pit and weather values", async () => {
+    await run();
+    const fastest = Math.min(
+      ...lapFx
+        .map((l) => l.lap_duration)
+        .filter((d): d is number => typeof d === "number")
+        .map((d) => Math.round(d * 1000)),
+    );
+    const stored = Math.min(
+      ...(await testDb.db.select().from(laps))
+        .map((l) => l.lapMs)
+        .filter((m): m is number => m !== null),
+    );
+    expect(formatLapTime(stored)).toBe(formatLapTime(fastest));
+    const pit = (await testDb.db.select().from(pitStops)).find(
+      (p) => p.driverId === "max_verstappen" && p.lapNumber === 17,
+    );
+    expect(pit?.durationMs).toBe(25000);
+    const w = await testDb.db.select().from(weather);
+    expect(w.every((x) => x.rainfall === false)).toBe(true);
+    const [res] = await testDb.db.select().from(results).where(eq(results.position, 1));
+    expect(res).toMatchObject({ driverId: "max_verstappen", grid: 1, timeMs: 5504742, points: 26 });
+  });
+
+  it("is idempotent: same counts on a second run, no duplicate rows", async () => {
+    const first = await run();
+    const before = await count();
+    expect(await run()).toEqual(first);
+    expect(await count()).toEqual(before);
+  });
+
+  it("leaves existing laps untouched when the laps endpoint returns []", async () => {
+    await run();
+    const before = await count();
+    server.use(...openf1Routes({ laps: [] }));
+    const second = await run();
+    expect(second).toMatchObject({ laps: 0 });
+    expect((await count()).laps).toBe(before.laps);
+  });
+
+  it("rejects, records failed, and writes nothing when race_control keeps failing", async () => {
+    await run();
+    const before = await count();
+    await testDb.db.delete(ingestionRuns);
+    server.use(...openf1Routes({ race_control: new Response(null, { status: 500 }) }));
+    await expect(run(fastFail)).rejects.toThrow(/500/);
+    const [row] = await testDb.db.select().from(ingestionRuns);
+    expect(row?.status).toBe("failed");
+    expect(await count()).toEqual(before);
+  });
+
+  it("fails on a fresh session without writing any laps", async () => {
+    server.use(...openf1Routes({ race_control: new Response(null, { status: 500 }) }));
+    await expect(run(fastFail)).rejects.toThrow();
+    expect((await count()).laps).toBe(0);
+    expect(await testDb.db.select().from(sessionEntries)).toHaveLength(0);
+  });
+
+  it("skips rows for unresolved drivers and counts them", async () => {
+    const drv = fx("drivers").map((d) =>
+      d.driver_number === 11 ? { ...d, last_name: "Nobody" } : d,
+    );
+    server.use(...openf1Routes({ drivers: drv as Body }));
+    const r = await run();
+    expect(r).toMatchObject({ unresolved: 1 });
+    const own = lapFx.filter((l) => l.driver_number === 1).length;
+    expect(r).toMatchObject({ laps: own, pits: 2 });
+    const un = await testDb.db.select().from(unresolvedEntries);
+    expect(un.map((u) => u.driverNumber)).toEqual([11]);
+  });
+
+  it("walks back to the previous round when this round's results are empty", async () => {
+    await seed(2, "race");
+    server.use(http.get(`${JOL}/2024/2/results.json`, () => HttpResponse.json(emptyRaces)));
+    const r = await run();
+    expect(r).toMatchObject({ results: 0 });
+    expect(await testDb.db.select().from(sessionEntries)).not.toHaveLength(0);
+  });
+
+  it("fetches sprint results for sprint sessions", async () => {
+    await seed(1, "sprint");
+    const races = (
+      fixture("jolpica/results-2024-r1.json") as {
+        MRData: { RaceTable: { Races: Array<Record<string, unknown>> } };
+      }
+    ).MRData.RaceTable.Races;
+    const body = {
+      MRData: {
+        RaceTable: {
+          Races: races.map(({ Results, ...rest }) => ({ ...rest, SprintResults: Results })),
+        },
+      },
+    };
+    server.use(http.get(`${JOL}/2024/1/sprint.json`, () => HttpResponse.json(body)));
+    expect(await run()).toMatchObject({ results: 20 });
+  });
+
+  it("does not fetch results for non-race sessions", async () => {
+    await seed(1, "practice");
+    expect(await run()).toMatchObject({ results: 0 });
+  });
+
+  it("skips sessions whose meeting has no round without calling upstream", async () => {
+    await seed(null, "practice");
+    const r = await run();
+    expect(r).toEqual({
+      laps: 0,
+      stints: 0,
+      pits: 0,
+      samples: 0,
+      raceControl: 0,
+      weather: 0,
+      results: 0,
+      unresolved: 0,
+    });
+    expect(openf1Hits).toBe(0);
+  });
+
+  it("defers without calling OpenF1 inside a live window", async () => {
+    const now = new Date("2024-03-02T15:10:00Z");
+    const r = await run(openf1, () => now);
+    expect(r).toEqual({ deferredUntil: new Date("2024-03-02T17:30:00Z") });
+    expect(openf1Hits).toBe(0);
+  });
+});
