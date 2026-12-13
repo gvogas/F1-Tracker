@@ -38,24 +38,36 @@ export async function runJob<T>(
   if (!run) throw new Error("failed to insert ingestion_runs row");
 
   let rows = 0;
+  let result: T;
   try {
-    const result = await fn({
+    result = await fn({
       addRows: (n) => {
         rows += n;
       },
       log,
     });
+  } catch (err) {
+    const error = errorText(err);
+    try {
+      await db
+        .update(ingestionRuns)
+        .set({ status: "failed", rowsWritten: rows, error, finishedAt: new Date() })
+        .where(eq(ingestionRuns.id, run.id));
+    } catch (bookkeepingErr) {
+      log.error(`job ${name}: failed to record failure`, { error: errorText(bookkeepingErr) });
+    }
+    log.error(`job ${name} failed`, { error });
+    throw err;
+  }
+
+  try {
     await db
       .update(ingestionRuns)
       .set({ status: "succeeded", rowsWritten: rows, finishedAt: new Date() })
       .where(eq(ingestionRuns.id, run.id));
-    return result;
-  } catch (err) {
-    await db
-      .update(ingestionRuns)
-      .set({ status: "failed", rowsWritten: rows, error: errorText(err), finishedAt: new Date() })
-      .where(eq(ingestionRuns.id, run.id));
-    log.error(`job ${name} failed`, { error: errorText(err) });
-    throw err;
+  } catch (bookkeepingErr) {
+    log.error(`job ${name}: failed to record success`, { error: errorText(bookkeepingErr) });
+    throw bookkeepingErr;
   }
+  return result;
 }

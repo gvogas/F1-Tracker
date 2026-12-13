@@ -78,4 +78,41 @@ describe("runJob", () => {
     ).rejects.toBe("nope");
     expect((await rowsFor("str-job"))[0]?.error).toBe("nope");
   });
+
+  it("rethrows the original job error when failure bookkeeping fails", async () => {
+    const broken = new Proxy(testDb.db, {
+      get(target, prop, receiver) {
+        if (prop === "update") {
+          return () => {
+            throw new Error("db down");
+          };
+        }
+        return Reflect.get(target, prop, receiver) as unknown;
+      },
+    });
+    const logged: string[] = [];
+    const log: Logger = { ...silent, error: (msg) => void logged.push(msg) };
+    await expect(
+      runJob(broken, "doublefault-job", () => Promise.reject(new Error("boom")), undefined, log),
+    ).rejects.toThrow("boom");
+    expect(logged).toHaveLength(2);
+    expect((await rowsFor("doublefault-job"))[0]?.status).toBe("running");
+  });
+
+  it("does not mark a job failed when success bookkeeping fails", async () => {
+    const broken = new Proxy(testDb.db, {
+      get(target, prop, receiver) {
+        if (prop === "update") {
+          return () => {
+            throw new Error("db down");
+          };
+        }
+        return Reflect.get(target, prop, receiver) as unknown;
+      },
+    });
+    await expect(
+      runJob(broken, "succ-bk-job", () => Promise.resolve(1), undefined, silent),
+    ).rejects.toThrow("db down");
+    expect((await rowsFor("succ-bk-job"))[0]?.status).toBe("running");
+  });
 });
