@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+@theme {
+  --color-red: #ff1801;
+  --color-bg-0: #070b14;
+  --color-bg-1: #0c1221;
+  --color-bg-2: #141c30;
+  --color-line: #1c2640;
+  --color-text: #eef2fa;
+  --color-muted: #8a96b2;
+  --color-dim: #4a5675;
+  --color-sector-purple: #b26bff;
+  --color-sector-green: #22d46a;
+  --color-sector-yellow: #facc15;
+  --color-tyre-s: #ff2d2d;
+  --color-tyre-m: #ffd12e;
+  --color-tyre-h: #f0f0f0;
+  --color-tyre-i: #43b02a;
+  --color-tyre-w: #0067ad;
+  --font-sans: "Inter Tight", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+  body {
+    background: var(--color-bg-0);
+    color: var(--color-text);
+    font-family: var(--font-sans);
+  }
+}
+
+@utility tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
