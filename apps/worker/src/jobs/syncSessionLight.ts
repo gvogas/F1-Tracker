@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 import { schema, type Db } from "@slipstream/db";
 import {
@@ -18,6 +18,7 @@ import {
 } from "@slipstream/shared";
 import type { UpstreamClient } from "../upstream/client.js";
 import { consoleLogger, runJob, type Logger } from "./runJob.js";
+import { upsertDrivers, upsertTeams } from "./upsertReference.js";
 import {
   mapLaps,
   mapPits,
@@ -30,8 +31,6 @@ import {
 } from "./sessionLight/mappers.js";
 
 const {
-  drivers,
-  teams,
   meetings,
   sessions,
   sessionEntries,
@@ -197,32 +196,8 @@ export async function syncSessionLight(
         ) => {
           for (let i = 0; i < rows.length; i += CHUNK) await insert(rows.slice(i, i + CHUNK));
         };
-        if (driverValues.length > 0) {
-          await tx
-            .insert(drivers)
-            .values(driverValues)
-            .onConflictDoUpdate({
-              target: drivers.id,
-              set: {
-                code: sql`excluded.code`,
-                firstName: sql`excluded.first_name`,
-                lastName: sql`excluded.last_name`,
-                nationality: sql`excluded.nationality`,
-              },
-            });
-        }
-        if (teamValues.length > 0) {
-          await tx
-            .insert(teams)
-            .values(teamValues)
-            .onConflictDoUpdate({
-              target: teams.id,
-              set: {
-                name: sql`excluded.name`,
-                colour: sql`coalesce(excluded.colour, ${teams.colour})`,
-              },
-            });
-        }
+        await upsertDrivers(tx, driverValues);
+        await upsertTeams(tx, teamValues);
         if (of1Drivers.length > 0) {
           await tx.delete(sessionEntries).where(eq(sessionEntries.sessionKey, sessionKey));
           await tx.delete(unresolvedEntries).where(eq(unresolvedEntries.sessionKey, sessionKey));
