@@ -1,16 +1,17 @@
+# Local-dev-only credentials. Do not reuse in any shared or deployed environment.
 services:
   db:
     image: postgres:17
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     environment:
-      POSTGRES_USER: slipstream
-      POSTGRES_PASSWORD: slipstream
-      POSTGRES_DB: slipstream
+      POSTGRES_USER: ${POSTGRES_USER:-slipstream}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-slipstream}
+      POSTGRES_DB: ${POSTGRES_DB:-slipstream}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U slipstream"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-slipstream}"]
       interval: 5s
       timeout: 3s
       retries: 10
