@@ -117,4 +117,80 @@ describe("resolveEntries", () => {
       [40, "ambiguous"],
     ]);
   });
+
+  it("lets the number match win a claim over a surname-only fallback (Leclerc #16 vs #39)", () => {
+    const out = resolveEntries({
+      openf1: [of1(16, "Leclerc", "Ferrari"), of1(39, "Leclerc", "Ferrari")],
+      jolpica: [jp("leclerc", "Leclerc", { number: "16", permanentNumber: "16" })],
+    });
+    expect(out.resolved.map((r) => [r.driver_number, r.driver_id])).toEqual([[16, "leclerc"]]);
+    expect(out.unresolved.map((u) => [u.driver_number, u.reason])).toEqual([[39, "no_match"]]);
+  });
+});
+
+describe("resolveEntries season fallback", () => {
+  const ferrari = (n: number, name: string) => of1(n, name, "Ferrari");
+  const results = [
+    jp("leclerc", "Leclerc", { number: "16", permanentNumber: "16", constructorId: "ferrari" }),
+    jp("bearman", "Bearman", { number: "38", permanentNumber: "87", constructorId: "ferrari" }),
+  ];
+  const seasonDrivers = [
+    { driverId: "leclerc", familyName: "Leclerc", permanentNumber: "16" },
+    { driverId: "sainz", familyName: "Sainz", permanentNumber: "55" },
+    { driverId: "bearman", familyName: "Bearman", permanentNumber: "87" },
+  ];
+
+  it("resolves a driver missing from the round via season drivers and a teammate's team", () => {
+    const out = resolveEntries({
+      openf1: [ferrari(16, "Leclerc"), ferrari(55, "Sainz")],
+      jolpica: results,
+      seasonDrivers,
+    });
+    expect(out.resolved).toEqual([
+      { driver_number: 16, driver_id: "leclerc", team_id: "ferrari" },
+      { driver_number: 55, driver_id: "sainz", team_id: "ferrari" },
+    ]);
+    expect(out.unresolved).toEqual([]);
+  });
+
+  it("never reuses a driver already resolved in the session (Arthur Leclerc stays unresolved)", () => {
+    const out = resolveEntries({
+      openf1: [ferrari(16, "Leclerc"), ferrari(39, "Leclerc")],
+      jolpica: results,
+      seasonDrivers,
+    });
+    expect(out.resolved.map((r) => r.driver_number)).toEqual([16]);
+    expect(out.unresolved.map((u) => [u.driver_number, u.reason])).toEqual([[39, "no_match"]]);
+  });
+
+  it("stays unresolved when no teammate resolved the team", () => {
+    const out = resolveEntries({
+      openf1: [of1(55, "Sainz", "Williams")],
+      jolpica: results,
+      seasonDrivers,
+    });
+    expect(out.resolved).toEqual([]);
+    expect(out.unresolved.map((u) => u.reason)).toEqual(["no_match"]);
+  });
+
+  it("stays unresolved for drivers outside the season list (FP1 rookies)", () => {
+    const out = resolveEntries({
+      openf1: [ferrari(16, "Leclerc"), ferrari(97, "Shwartzman")],
+      jolpica: results,
+      seasonDrivers,
+    });
+    expect(out.unresolved.map((u) => u.driver_number)).toEqual([97]);
+  });
+
+  it("does not let two rows claim one season driver", () => {
+    const out = resolveEntries({
+      openf1: [ferrari(16, "Leclerc"), ferrari(55, "Sainz"), ferrari(56, "Sainz")],
+      jolpica: results,
+      seasonDrivers: seasonDrivers.map((d) => ({ ...d, permanentNumber: undefined })),
+    });
+    expect(out.unresolved.map((u) => [u.driver_number, u.reason])).toEqual([
+      [55, "ambiguous"],
+      [56, "ambiguous"],
+    ]);
+  });
 });
