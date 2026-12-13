@@ -11,7 +11,10 @@ export function AppShell() {
   return (
     <div className="flex min-h-screen flex-col bg-bg-0 text-text">
       <header className="flex h-14 items-center gap-6 border-b border-line bg-bg-1 px-[18px]">
-        <Link to="/" className="flex items-center gap-2.5 text-[15px] font-extrabold tracking-[0.06em]">
+        <Link
+          to="/"
+          className="flex items-center gap-2.5 text-[15px] font-extrabold tracking-[0.06em]"
+        >
           <i aria-hidden="true" className="inline-block h-[22px] w-[9px] -skew-x-[18deg] bg-red" />
           <span>SLIPSTREAM</span>
         </Link>

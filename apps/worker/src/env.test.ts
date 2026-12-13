@@ -25,6 +25,8 @@ describe("loadWorkerEnv", () => {
   });
 
   it("rejects invalid numbers", () => {
-    expect(() => loadWorkerEnv({ DATABASE_URL: "postgres://x", OPENF1_RPS: "0" })).toThrow(/OPENF1_RPS/);
+    expect(() => loadWorkerEnv({ DATABASE_URL: "postgres://x", OPENF1_RPS: "0" })).toThrow(
+      /OPENF1_RPS/,
+    );
   });
 });
