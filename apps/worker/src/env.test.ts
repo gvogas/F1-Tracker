@@ -5,7 +5,7 @@ describe("loadWorkerEnv", () => {
   it("applies defaults", () => {
     const env = loadWorkerEnv({ DATABASE_URL: "postgres://x" });
     expect(env.OPENF1_RPS).toBe(3);
-    expect(env.OPENF1_RPM).toBe(30);
+    expect(env.OPENF1_RPM).toBe(20);
     expect(env.JOLPICA_RPS).toBe(4);
     expect(env.JOLPICA_RPH).toBe(200);
     expect(env.LOG_LEVEL).toBe("info");

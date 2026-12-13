@@ -1,0 +1,26 @@
+import { bigserial, integer, jsonb, pgEnum, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { sessions } from "./calendar.js";
+
+export const runStatus = pgEnum("run_status", ["running", "succeeded", "failed", "deferred"]);
+
+export const ingestionRuns = pgTable("ingestion_runs", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  job: text("job").notNull(),
+  startedAt: timestamp("started_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at", { withTimezone: true, mode: "date" }),
+  status: runStatus("status").notNull().default("running"),
+  rowsWritten: integer("rows_written").notNull().default(0),
+  error: text("error"),
+  params: jsonb("params"),
+}).enableRLS();
+
+export const unresolvedEntries = pgTable("unresolved_entries", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  sessionKey: integer("session_key")
+    .notNull()
+    .references(() => sessions.sessionKey, { onDelete: "cascade" }),
+  driverNumber: integer("driver_number").notNull(),
+  raw: jsonb("raw").notNull(),
+  reason: text("reason").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+}).enableRLS();

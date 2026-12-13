@@ -20,6 +20,33 @@ pnpm test
 
 On Windows, Testcontainers needs Docker's `resources\bin` directory on `PATH`. The Docker Desktop installer normally adds it; restart your terminal after installing.
 
+## Data sources
+
+| Source                                                          | Used for                                                             |
+| --------------------------------------------------------------- | -------------------------------------------------------------------- |
+| F1 Live Timing SignalR                                          | Live timing. Unofficial.                                             |
+| OpenF1 (free tier)                                              | Historical sessions and telemetry. Never polled during live windows. |
+| Jolpica                                                         | Schedule, results and standings.                                     |
+| Open-Meteo                                                      | Weather forecasts.                                                   |
+| [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) | Circuit outlines (MIT).                                              |
+
+## Backfill
+
+Load historical data into a local database:
+
+```sh
+docker compose up -d
+export DATABASE_URL=postgres://slipstream:slipstream@127.0.0.1:5432/slipstream
+pnpm --filter @slipstream/db migrate
+pnpm --filter @slipstream/worker backfill --from 2024 --to 2024
+```
+
+`tsx` does not load `.env`, so `migrate` and `backfill` need `DATABASE_URL` exported in your shell (the local Docker URL is shown above).
+
+Expect roughly 1–2 hours per season because of upstream rate limits (OpenF1 defaults to 20 requests/minute). Re-runs skip work that already succeeded; pass `--force` to redo it.
+
+Do not run the worker and a backfill at the same time: each process has its own rate limiter, so the effective request rate doubles and upstreams answer HTTP 429.
+
 ---
 
 Unofficial. Not associated with Formula 1 companies. F1 and related marks are trademarks of Formula One Licensing B.V.
