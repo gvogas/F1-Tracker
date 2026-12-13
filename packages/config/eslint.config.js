@@ -18,6 +18,24 @@ const appPackagePatterns = [
   },
 ];
 
+const MESSAGES = {
+  "web-only": "web may import only @slipstream/shared.",
+  leaf: "shared must not import any other @slipstream package.",
+  "db-only": "db may import only @slipstream/shared.",
+};
+
+/** App bans plus bans on the given internal packages, with the message keyed by `kind`. */
+function banned(...args) {
+  const kind = args.pop();
+  return [
+    ...appPackagePatterns,
+    {
+      group: args.flatMap((n) => [`${SCOPE}/${n}`, `${SCOPE}/${n}/*`]),
+      message: MESSAGES[kind],
+    },
+  ];
+}
+
 /** Relative-path zones for `import-x/no-restricted-paths` (paths relative to the repo root). */
 const zones = [
   // Nothing imports apps/*.
@@ -28,7 +46,7 @@ const zones = [
   })),
   // web imports only shared.
   {
-    target: "./apps/web",
+    target: "./apps/web/src",
     from: ["./packages/db", "./packages/config", "./apps/api", "./apps/worker"],
     message: "web may import only @slipstream/shared.",
   },
@@ -66,22 +84,19 @@ export default tseslint.config(
     },
   },
   {
-    // web imports only @slipstream/shared.
-    files: ["apps/web/**/*.{ts,tsx}"],
-    rules: {
-      "no-restricted-imports": [
-        "error",
-        {
-          patterns: [
-            ...appPackagePatterns,
-            {
-              group: [`${SCOPE}/db`, `${SCOPE}/db/*`],
-              message: "web may import only @slipstream/shared.",
-            },
-          ],
-        },
-      ],
-    },
+    // web src imports only @slipstream/shared (config is tooling-only, allowed in config files).
+    files: ["**/apps/web/src/**/*.{ts,tsx}"],
+    rules: { "no-restricted-imports": ["error", { patterns: banned("db", "config", "web-only") }] },
+  },
+  {
+    // shared imports no other internal package.
+    files: ["**/packages/shared/**/*.{ts,tsx}"],
+    rules: { "no-restricted-imports": ["error", { patterns: banned("db", "config", "leaf") }] },
+  },
+  {
+    // db imports only shared.
+    files: ["**/packages/db/**/*.{ts,tsx}"],
+    rules: { "no-restricted-imports": ["error", { patterns: banned("config", "db-only") }] },
   },
   {
     // Plain JS/config files are not part of any TS project.

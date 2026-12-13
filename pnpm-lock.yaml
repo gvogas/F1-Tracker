@@ -8,21 +8,12 @@ importers:
 
   .:
     devDependencies:
-      '@eslint/js':
-        specifier: ^10.0.1
-        version: 10.0.1(eslint@10.17.0)
       '@slipstream/config':
         specifier: workspace:*
         version: link:packages/config
       eslint:
         specifier: ^10.17.0
         version: 10.17.0
-      eslint-plugin-import-x:
-        specifier: ^4.20.1
-        version: 4.20.1(@typescript-eslint/parser@8.75.0(eslint@10.17.0)(typescript@6.0.3))(@typescript-eslint/utils@8.75.0(eslint@10.17.0)(typescript@6.0.3))(eslint@10.17.0)
-      globals:
-        specifier: ^17.15.0
-        version: 17.15.0
       prettier:
         specifier: ^3.10.2
         version: 3.10.2
@@ -30,11 +21,8 @@ importers:
         specifier: ^2.11.14
         version: 2.11.14
       typescript:
-        specifier: ^6.0.3
+        specifier: ~6.0.3
         version: 6.0.3
-      typescript-eslint:
-        specifier: ^8.75.0
-        version: 8.75.0(eslint@10.17.0)(typescript@6.0.3)
 
   packages/config:
     devDependencies:
