@@ -1,0 +1,41 @@
+{
+  "name": "@slipstream/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist",
+    "drizzle"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "generate": "drizzle-kit generate",
+    "migrate": "tsx src/migrate.ts"
+  },
+  "devDependencies": {
+    "@slipstream/config": "workspace:*",
+    "@testcontainers/postgresql": "^12.2.2",
+    "@types/node": "^26.6.12",
+    "drizzle-kit": "^0.31.11",
+    "testcontainers": "^12.2.2",
+    "tsx": "^4.23.16",
+    "vitest": "^4.0.0"
+  },
+  "dependencies": {
+    "drizzle-orm": "^0.45.4",
+    "postgres": "^4.3.0"
+  }
+}
