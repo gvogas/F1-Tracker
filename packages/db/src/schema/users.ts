@@ -6,4 +6,4 @@ export const userFavourites = pgTable("user_favourites", {
   userId: uuid("user_id").primaryKey(),
   driverId: text("driver_id").references(() => drivers.id),
   teamId: text("team_id").references(() => teams.id),
-});
+}).enableRLS();

@@ -12,7 +12,7 @@ export const ingestionRuns = pgTable("ingestion_runs", {
   rowsWritten: integer("rows_written").notNull().default(0),
   error: text("error"),
   params: jsonb("params"),
-});
+}).enableRLS();
 
 export const unresolvedEntries = pgTable("unresolved_entries", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
@@ -23,4 +23,4 @@ export const unresolvedEntries = pgTable("unresolved_entries", {
   raw: jsonb("raw").notNull(),
   reason: text("reason").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
-});
+}).enableRLS();

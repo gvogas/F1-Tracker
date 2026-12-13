@@ -36,7 +36,7 @@ export const laps = pgTable(
     startedAt: tstz("started_at"),
   },
   (t) => [primaryKey({ columns: [t.sessionKey, t.driverId, t.lapNumber] })],
-);
+).enableRLS();
 
 export const stints = pgTable(
   "stints",
@@ -50,7 +50,7 @@ export const stints = pgTable(
     tyreAgeAtStart: integer("tyre_age_at_start"),
   },
   (t) => [primaryKey({ columns: [t.sessionKey, t.driverId, t.stintNumber] })],
-);
+).enableRLS();
 
 export const pitStops = pgTable(
   "pit_stops",
@@ -62,7 +62,7 @@ export const pitStops = pgTable(
     at: tstz("at"),
   },
   (t) => [primaryKey({ columns: [t.sessionKey, t.driverId, t.lapNumber] })],
-);
+).enableRLS();
 
 export const timingSamples = pgTable(
   "timing_samples",
@@ -76,7 +76,7 @@ export const timingSamples = pgTable(
     intervalMs: integer("interval_ms"),
   },
   (t) => [index("timing_samples_session_at_idx").on(t.sessionKey, t.at)],
-);
+).enableRLS();
 
 export const raceControl = pgTable(
   "race_control",
@@ -91,7 +91,7 @@ export const raceControl = pgTable(
     message: text("message"),
   },
   (t) => [index("race_control_session_at_idx").on(t.sessionKey, t.at)],
-);
+).enableRLS();
 
 export const weather = pgTable(
   "weather",
@@ -107,7 +107,7 @@ export const weather = pgTable(
     rainfall: boolean("rainfall"),
   },
   (t) => [index("weather_session_at_idx").on(t.sessionKey, t.at)],
-);
+).enableRLS();
 
 export const results = pgTable(
   "results",
@@ -122,7 +122,7 @@ export const results = pgTable(
     gapMs: integer("gap_ms"),
   },
   (t) => [primaryKey({ columns: [t.sessionKey, t.driverId] })],
-);
+).enableRLS();
 
 export const driverStandings = pgTable(
   "driver_standings",
@@ -138,7 +138,7 @@ export const driverStandings = pgTable(
     primaryKey({ columns: [t.season, t.round, t.driverId] }),
     index("driver_standings_season_round_idx").on(t.season, t.round),
   ],
-);
+).enableRLS();
 
 export const constructorStandings = pgTable(
   "constructor_standings",
@@ -156,4 +156,4 @@ export const constructorStandings = pgTable(
     primaryKey({ columns: [t.season, t.round, t.teamId] }),
     index("constructor_standings_season_round_idx").on(t.season, t.round),
   ],
-);
+).enableRLS();

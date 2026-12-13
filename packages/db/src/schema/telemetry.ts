@@ -31,7 +31,7 @@ export const locationChunks = pgTable(
     dt: int2Array("dt").notNull(),
   },
   (t) => [primaryKey({ columns: [t.sessionKey, t.driverId, t.t0] })],
-);
+).enableRLS();
 
 export const carChunks = pgTable(
   "car_chunks",
@@ -45,4 +45,4 @@ export const carChunks = pgTable(
     drs: int2Array("drs").notNull(),
   },
   (t) => [primaryKey({ columns: [t.sessionKey, t.driverId, t.t0] })],
-);
+).enableRLS();

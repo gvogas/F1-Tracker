@@ -10,13 +10,13 @@ export const circuits = pgTable("circuits", {
   outline: jsonb("outline"),
   outlineLength: doublePrecision("outline_length"),
   openf1Transform: jsonb("openf1_transform"),
-});
+}).enableRLS();
 
 export const teams = pgTable("teams", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   colour: text("colour"),
-});
+}).enableRLS();
 
 export const drivers = pgTable("drivers", {
   id: text("id").primaryKey(),
@@ -25,4 +25,4 @@ export const drivers = pgTable("drivers", {
   lastName: text("last_name").notNull(),
   nationality: text("nationality"),
   headshotUrl: text("headshot_url"),
-});
+}).enableRLS();

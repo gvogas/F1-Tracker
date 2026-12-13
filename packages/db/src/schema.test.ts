@@ -49,15 +49,33 @@ it("allows a meeting with a null round", async () => {
   expect(rows[0]?.["round"]).toBeNull();
 });
 
+it("has row level security enabled on every public table", async () => {
+  const rows = await t.sql`
+    select relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity`;
+  expect([...rows]).toEqual([]);
+});
+
 it("rejects an unknown session kind", async () => {
-  await expect(
-    t.db.insert(sessions).values({
-      sessionKey: 1,
-      meetingKey: 1,
+  await t.db
+    .insert(meetings)
+    .values({ meetingKey: 2, season: 2024, round: 1, name: "Kind test", dateStart: new Date() });
+  const err: unknown = await t.db
+    .insert(sessions)
+    .values({
+      sessionKey: 2,
+      meetingKey: 2,
       kind: "sprint_shootout" as "race",
       name: "x",
       startsAt: new Date(),
       endsAt: new Date(),
-    }),
-  ).rejects.toThrow();
+    })
+    .then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+  expect(err).toBeInstanceOf(Error);
+  expect(((err as Error).cause as Error).message).toMatch(
+    /session_kind|invalid input value for enum/,
+  );
 });

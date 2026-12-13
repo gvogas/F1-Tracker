@@ -34,7 +34,7 @@ export const meetings = pgTable("meetings", {
   name: text("name").notNull(),
   circuitId: text("circuit_id").references(() => circuits.id),
   dateStart: timestamp("date_start", { withTimezone: true, mode: "date" }).notNull(),
-});
+}).enableRLS();
 
 export const weatherForecasts = pgTable(
   "weather_forecasts",
@@ -49,7 +49,7 @@ export const weatherForecasts = pgTable(
     fetchedAt: timestamp("fetched_at", { withTimezone: true, mode: "date" }).notNull(),
   },
   (t) => [primaryKey({ columns: [t.meetingKey, t.at] })],
-);
+).enableRLS();
 
 export const sessions = pgTable(
   "sessions",
@@ -70,7 +70,7 @@ export const sessions = pgTable(
     index("sessions_starts_at_idx").on(t.startsAt),
     index("sessions_meeting_key_idx").on(t.meetingKey),
   ],
-);
+).enableRLS();
 
 export const sessionEntries = pgTable(
   "session_entries",
@@ -87,4 +87,4 @@ export const sessionEntries = pgTable(
       .references(() => teams.id),
   },
   (t) => [primaryKey({ columns: [t.sessionKey, t.driverNumber] })],
-);
+).enableRLS();
