@@ -8,5 +8,6 @@ onlyBuiltDependencies:
 # Optional native accelerators / cosmetic postinstalls pulled in by testcontainers; not needed.
 ignoredBuiltDependencies:
   - cpu-features
+  - msw
   - protobufjs
   - ssh2

@@ -68,7 +68,7 @@ export function createUpstreamClient(opts: UpstreamClientOptions): UpstreamClien
       .filter((e): e is [string, string | number] => e[1] !== undefined)
       .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
       .join("&");
-    return `${baseUrl}${path}${qs ? `?${qs}` : ""}`;
+    return `${baseUrl.replace(/\/+$/, "")}${path}${qs ? `?${qs}` : ""}`;
   };
 
   return {
@@ -97,12 +97,15 @@ export function createUpstreamClient(opts: UpstreamClientOptions): UpstreamClien
             if (!parsed.success) throw new UpstreamSchemaError(name, path, parsed.error.issues);
             return parsed.data;
           }
+          await res.body?.cancel();
+          if (res.status !== 429 && res.status < 500) {
+            throw new UpstreamHttpError(name, path, res.status);
+          }
           failure = new UpstreamHttpError(name, path, res.status);
-          if (res.status !== 429 && res.status < 500) throw failure;
           retryAfter = parseRetryAfter(res.headers.get("Retry-After"));
         } catch (err) {
           if (err instanceof UpstreamSchemaError) throw err;
-          if (err instanceof UpstreamHttpError && failure === err && !isRetryable(err)) throw err;
+          if (err instanceof UpstreamHttpError && !isRetryable(err)) throw err;
           failure = err;
         }
         if (attempt >= maxRetries) throw failure;

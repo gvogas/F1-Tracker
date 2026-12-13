@@ -165,6 +165,11 @@ describe("upstream client", () => {
     expect((err as Error).message).toContain("/bad");
   });
 
+  it("does not double the slash when baseUrl ends with /", async () => {
+    server.use(http.get(`${BASE}/slash`, () => HttpResponse.json([])));
+    await expect(make({ baseUrl: `${BASE}/` }).get("/slash", {}, Rows)).resolves.toEqual([]);
+  });
+
   it("resolves a 200 with [] to []", async () => {
     server.use(http.get(`${BASE}/empty`, () => HttpResponse.json([])));
     await expect(make().get("/empty", {}, Rows)).resolves.toEqual([]);
