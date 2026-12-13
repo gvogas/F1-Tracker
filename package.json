@@ -1,6 +1,7 @@
 {
   "name": "slipstream",
   "private": true,
+  "type": "module",
   "packageManager": "pnpm@10.33.3",
   "engines": {
     "node": ">=24"
@@ -13,6 +14,14 @@
     "test": "turbo run test"
   },
   "devDependencies": {
-    "turbo": "^2.11.14"
+    "@eslint/js": "^10.0.1",
+    "@slipstream/config": "workspace:*",
+    "eslint": "^10.17.0",
+    "eslint-plugin-import-x": "^4.20.1",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
+    "turbo": "^2.11.14",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.75.0"
   }
 }
