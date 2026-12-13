@@ -11,6 +11,30 @@ An F1 live timing and telemetry app. It shows live sessions, lets you replay any
 Prerequisites: Node >= 24, pnpm 10, and Docker Desktop running (tests use Testcontainers).
 
 ```sh
+docker compose up -d      # local Postgres
+cp .env.example .env
+pnpm i
+pnpm dev
+pnpm test
+```
+
+On Windows, Testcontainers needs Docker's `resources\bin` directory on `PATH`. The Docker Desktop installer normally adds it; restart your terminal after installing.
+
+## Data sources
+
+| Source                                                          | Used for                                                             |
+| --------------------------------------------------------------- | -------------------------------------------------------------------- |
+| F1 Live Timing SignalR                                          | Live timing. Unofficial.                                             |
+| OpenF1 (free tier)                                              | Historical sessions and telemetry. Never polled during live windows. |
+| Jolpica                                                         | Schedule, results and standings.                                     |
+| Open-Meteo                                                      | Weather forecasts.                                                   |
+| [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) | Circuit outlines (MIT).                                              |
+
+## Backfill
+
+Load historical data into a local database:
+
+```sh
 docker compose up -d
 export DATABASE_URL=postgres://slipstream:slipstream@127.0.0.1:5432/slipstream
 pnpm --filter @slipstream/db migrate

@@ -7,9 +7,19 @@ const { sessions, meetings, circuits } = schema;
 
 export type QueueAdmin = Pick<PgBoss, "getQueue" | "deleteQueue" | "createQueue" | "updateQueue">;
 
-const BASE_QUEUE_OPTIONS = { retryDelay: 300, retryBackoff: true, expireInSeconds: 3600 };
+const BASE_QUEUE_OPTIONS = {
+  retryDelay: 300,
+  retryBackoff: true,
+  retryDelayMax: 3600,
+  expireInSeconds: 3600,
+};
 /** Jolpica publishes a round's standings some hours after the race; retry for ~a day. */
-const STANDINGS_QUEUE_OPTIONS = { ...BASE_QUEUE_OPTIONS, retryLimit: 12, retryDelay: 1800 };
+const STANDINGS_QUEUE_OPTIONS = {
+  ...BASE_QUEUE_OPTIONS,
+  retryLimit: 12,
+  retryDelay: 1800,
+  retryDelayMax: 7200,
+};
 
 /**
  * pg-boss only enforces (name, singleton_key) uniqueness on queues with the "short"
