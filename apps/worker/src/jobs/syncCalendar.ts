@@ -121,8 +121,8 @@ export async function syncCalendar(
                 country: sql`excluded.country`,
                 lat: sql`excluded.lat`,
                 lng: sql`excluded.lng`,
-                outline: sql`excluded.outline`,
-                outlineLength: sql`excluded.outline_length`,
+                outline: sql`coalesce(excluded.outline, ${circuits.outline})`,
+                outlineLength: sql`coalesce(excluded.outline_length, ${circuits.outlineLength})`,
               },
             });
         }

@@ -84,6 +84,14 @@ describe("syncCalendar", () => {
     expect(row?.circuitId).toBeNull();
   });
 
+  it("stores Pre-Season Testing 2023 with null round and circuit", async () => {
+    await run();
+    const [row] = await testDb.db.select().from(meetings).where(eq(meetings.meetingKey, 1140));
+    expect(row).toBeDefined();
+    expect(row?.round).toBeNull();
+    expect(row?.circuitId).toBeNull();
+  });
+
   it("matches Bahrain 2023 to round 1 / bahrain with an outline", async () => {
     await run();
     const [row] = await testDb.db.select().from(meetings).where(eq(meetings.round, 1));
