@@ -174,6 +174,9 @@ importers:
       '@slipstream/config':
         specifier: workspace:*
         version: link:../config
+      '@slipstream/shared':
+        specifier: workspace:*
+        version: link:../shared
       '@testcontainers/postgresql':
         specifier: ^12.2.2
         version: 12.2.2(bare-buffer@3.7.4)

@@ -27,6 +27,7 @@
   },
   "devDependencies": {
     "@slipstream/config": "workspace:*",
+    "@slipstream/shared": "workspace:*",
     "@testcontainers/postgresql": "^12.2.2",
     "@types/node": "^26.6.12",
     "drizzle-kit": "^0.31.11",
