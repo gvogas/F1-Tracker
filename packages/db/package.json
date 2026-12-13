@@ -15,6 +15,7 @@
   },
   "files": [
     "dist",
+    "seed/circuits",
     "drizzle"
   ],
   "scripts": {

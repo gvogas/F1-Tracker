@@ -45,8 +45,15 @@ function save(source: string, name: string, data: unknown): void {
 const iso = (ms: number) => new Date(ms).toISOString().replace(".000Z", "Z");
 
 async function main(): Promise<void> {
+  // `tsx scripts/record-fixtures.ts sessions-2023` records only that fixture.
+  if (process.argv[2] === "sessions-2023") {
+    save("openf1", "sessions-2023", await openf1("sessions?year=2023"));
+    return;
+  }
+
   // --- OpenF1: whole-list fixtures
   save("openf1", "meetings-2023", await openf1("meetings?year=2023"));
+  save("openf1", "sessions-2023", await openf1("sessions?year=2023"));
   save("openf1", "sessions-2024", await openf1("sessions?year=2024"));
   const bahrainSessions = await openf1(`sessions?meeting_key=${BAHRAIN_MEETING}`);
   save("openf1", "sessions-1229", bahrainSessions);
