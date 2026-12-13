@@ -165,6 +165,11 @@ export async function syncSessionLight(
             number: r.number,
           })),
         ),
+        seasonDrivers: jolDrivers.map((d) => ({
+          driverId: d.driverId,
+          familyName: d.familyName,
+          permanentNumber: d.permanentNumber,
+        })),
       });
       const byNumber = new Map(resolved.map((e) => [e.driver_number, e]));
       const driverIdOf = (n: number) => byNumber.get(n)?.driver_id;

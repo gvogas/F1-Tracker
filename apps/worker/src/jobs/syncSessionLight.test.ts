@@ -299,6 +299,21 @@ describe("syncSessionLight", () => {
     expect(un.map((u) => u.driverNumber)).toEqual([11]);
   });
 
+  it("resolves a season driver missing from the round's results via a teammate's team", async () => {
+    // #11 renamed to a 2024 season driver who did not race round 1 (Bearman).
+    const drv = fx("drivers").map((d) =>
+      d.driver_number === 11 ? { ...d, last_name: "Bearman" } : d,
+    );
+    server.use(...openf1Routes({ drivers: drv as Body }));
+    const r = await run();
+    expect(r).toMatchObject({ unresolved: 0 });
+    const entries = await testDb.db.select().from(sessionEntries);
+    const e11 = entries.find((e) => e.driverNumber === 11);
+    const e1 = entries.find((e) => e.driverNumber === 1);
+    expect(e11?.driverId).toBe("bearman");
+    expect(e11?.teamId).toBe(e1?.teamId);
+  });
+
   it("walks back to the previous round when this round's results are empty", async () => {
     await seed(2, "race");
     server.use(http.get(`${JOL}/2024/2/results.json`, () => HttpResponse.json(emptyRaces)));
