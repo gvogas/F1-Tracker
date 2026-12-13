@@ -21,6 +21,18 @@ describe("runJob", () => {
   const rowsFor = (job: string) =>
     testDb.db.select().from(ingestionRuns).where(eq(ingestionRuns.job, job));
 
+  it("records a deferredUntil result as deferred, not succeeded", async () => {
+    await runJob(
+      testDb.db,
+      "deferred-job",
+      () => Promise.resolve({ deferredUntil: new Date("2024-03-02T17:30:00Z") }),
+      undefined,
+      silent,
+    );
+    const rows = await rowsFor("deferred-job");
+    expect(rows[0]?.status).toBe("deferred");
+  });
+
   it("records success with accumulated rows_written and params", async () => {
     const result = await runJob(
       testDb.db,

@@ -10,6 +10,8 @@ import {
   CALENDAR_CRON,
   FORECASTS_CRON,
   enqueuePostSessionJobs,
+  ensureQueues,
+  queueName,
   selectForecastMeetings,
 } from "./schedule.js";
 import { createUpstreamClient } from "./upstream/client.js";
@@ -36,24 +38,22 @@ try {
     limits: { perSecond: 5 },
   });
 
-  for (const name of ["sync:calendar", "sync:forecasts", "sync:session-light", "sync:standings"]) {
-    await boss.createQueue(name);
-  }
+  await ensureQueues(boss);
 
   // Job functions record ingestion_runs themselves via runJob; handlers rethrow so pg-boss retries.
-  await boss.work("sync:calendar", async () => {
+  await boss.work(queueName("sync:calendar"), async () => {
     await syncCalendar({ db, openf1, jolpica }, new Date().getUTCFullYear());
     await enqueuePostSessionJobs(db, boss, new Date());
   });
-  await boss.work("sync:forecasts", async () => {
+  await boss.work(queueName("sync:forecasts"), async () => {
     for (const meetingKey of await selectForecastMeetings(db, new Date())) {
       await syncForecasts({ db, openmeteo }, meetingKey);
     }
   });
-  await boss.work<{ sessionKey: number }>("sync:session-light", async (jobs) => {
+  await boss.work<{ sessionKey: number }>(queueName("sync:session-light"), async (jobs) => {
     for (const job of jobs) await syncSessionLight({ db, openf1, jolpica }, job.data.sessionKey);
   });
-  await boss.work<{ sessionKey: number }>("sync:standings", async (jobs) => {
+  await boss.work<{ sessionKey: number }>(queueName("sync:standings"), async (jobs) => {
     for (const job of jobs) {
       const [row] = await db
         .select({ season: schema.meetings.season, round: schema.meetings.round })
@@ -67,8 +67,8 @@ try {
     }
   });
 
-  await boss.schedule("sync:calendar", CALENDAR_CRON, null, { tz: "UTC" });
-  await boss.schedule("sync:forecasts", FORECASTS_CRON, null, { tz: "UTC" });
+  await boss.schedule(queueName("sync:calendar"), CALENDAR_CRON, null, { tz: "UTC" });
+  await boss.schedule(queueName("sync:forecasts"), FORECASTS_CRON, null, { tz: "UTC" });
 
   const shutdown = (): void => {
     void boss

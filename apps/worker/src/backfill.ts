@@ -2,6 +2,7 @@ import { pathToFileURL } from "node:url";
 import { and, asc, desc, eq, lt, sql } from "drizzle-orm";
 import { createDb, schema, type Db } from "@slipstream/db";
 import { loadWorkerEnv } from "./env.js";
+import { isDeferred } from "./jobs/runJob.js";
 import { syncCalendar } from "./jobs/syncCalendar.js";
 import { syncSessionLight } from "./jobs/syncSessionLight.js";
 import { syncStandings } from "./jobs/syncStandings.js";
@@ -96,7 +97,11 @@ async function main(): Promise<void> {
   });
   const deps = { db, openf1, jolpica };
 
-  const tally = { done: 0, skipped: 0, failed: 0 };
+  const tally = { done: 0, skipped: 0, deferred: 0, failed: 0 };
+  const record = (result: unknown): void => {
+    if (isDeferred(result)) tally.deferred++;
+    else tally.done++;
+  };
   const step = async (
     label: string,
     job: string,
@@ -110,8 +115,7 @@ async function main(): Promise<void> {
     }
     console.log(`run  ${label}`);
     try {
-      await fn();
-      tally.done++;
+      record(await fn());
     } catch (err) {
       tally.failed++;
       console.error(`FAIL ${label}:`, err instanceof Error ? err.message : err);
@@ -122,8 +126,7 @@ async function main(): Promise<void> {
     for (let season = args.from; season <= args.to; season++) {
       console.log(`== season ${season}`);
       try {
-        await syncCalendar(deps, season);
-        tally.done++;
+        record(await syncCalendar(deps, season));
       } catch (err) {
         tally.failed++;
         console.error(`FAIL calendar ${season}:`, err instanceof Error ? err.message : err);
@@ -157,7 +160,7 @@ async function main(): Promise<void> {
     await client.close();
   }
   console.log(
-    `backfill finished: ${tally.done} done, ${tally.skipped} skipped, ${tally.failed} failed`,
+    `backfill finished: ${tally.done} done, ${tally.skipped} skipped, ${tally.deferred} deferred, ${tally.failed} failed`,
   );
   if (tally.failed > 0) process.exit(1);
 }

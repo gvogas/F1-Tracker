@@ -17,6 +17,7 @@ import {
   resolveEntries,
 } from "@slipstream/shared";
 import type { UpstreamClient } from "../upstream/client.js";
+import { getOpenF1List } from "../upstream/openf1.js";
 import { consoleLogger, runJob, type Logger } from "./runJob.js";
 import { upsertDrivers, upsertTeams } from "./upsertReference.js";
 import {
@@ -112,13 +113,13 @@ export async function syncSessionLight(
 
       // ---- Fetch everything before opening the transaction.
       const q = { session_key: sessionKey };
-      const of1Drivers = await openf1.get("/drivers", q, OpenF1Driver);
-      const lapRows = await openf1.get("/laps", q, OpenF1Lap);
-      const stintRows = await openf1.get("/stints", q, OpenF1Stint);
-      const pitRows = await openf1.get("/pit", q, OpenF1Pit);
-      const intervalRows = await openf1.get("/intervals", q, OpenF1Interval);
-      const rcRows = await openf1.get("/race_control", q, OpenF1RaceControl);
-      const weatherRows = await openf1.get("/weather", q, OpenF1Weather);
+      const of1Drivers = await getOpenF1List(openf1, "/drivers", q, OpenF1Driver);
+      const lapRows = await getOpenF1List(openf1, "/laps", q, OpenF1Lap);
+      const stintRows = await getOpenF1List(openf1, "/stints", q, OpenF1Stint);
+      const pitRows = await getOpenF1List(openf1, "/pit", q, OpenF1Pit);
+      const intervalRows = await getOpenF1List(openf1, "/intervals", q, OpenF1Interval);
+      const rcRows = await getOpenF1List(openf1, "/race_control", q, OpenF1RaceControl);
+      const weatherRows = await getOpenF1List(openf1, "/weather", q, OpenF1Weather);
 
       const seasonQ = { limit: 100 };
       const jolDrivers = await jolpica.get(`/${season}/drivers.json`, seasonQ, JolpicaDrivers);

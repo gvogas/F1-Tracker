@@ -9,6 +9,7 @@ import {
   projectOutline,
 } from "@slipstream/shared";
 import type { UpstreamClient } from "../upstream/client.js";
+import { getOpenF1List } from "../upstream/openf1.js";
 import { consoleLogger, runJob, type Logger } from "./runJob.js";
 
 const { circuits, meetings, sessions } = schema;
@@ -52,8 +53,8 @@ export async function syncCalendar(
       }
 
       const query = { year: season };
-      const meetingRows = await openf1.get("/meetings", query, OpenF1Meeting);
-      const sessionRows = await openf1.get("/sessions", query, OpenF1Session);
+      const meetingRows = await getOpenF1List(openf1, "/meetings", query, OpenF1Meeting);
+      const sessionRows = await getOpenF1List(openf1, "/sessions", query, OpenF1Session);
       const races = await jolpica.get(`/${season}.json`, { limit: 100 }, JolpicaSchedule);
 
       const raceDays = races.map((race) => ({ race, day: utcDay(race.date) }));

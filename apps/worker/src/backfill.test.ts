@@ -35,8 +35,12 @@ describe("shouldSkip", () => {
     await testDb.db.delete(schema.ingestionRuns);
   });
 
-  const run = (job: string, params: object, status: "succeeded" | "failed", startedAt: Date) =>
-    testDb.db.insert(schema.ingestionRuns).values({ job, params, status, startedAt });
+  const run = (
+    job: string,
+    params: object,
+    status: "succeeded" | "failed" | "deferred",
+    startedAt: Date,
+  ) => testDb.db.insert(schema.ingestionRuns).values({ job, params, status, startedAt });
 
   it("skips only when the latest matching run succeeded", async () => {
     const t = (n: number) => new Date(Date.UTC(2024, 0, n));
@@ -44,6 +48,7 @@ describe("shouldSkip", () => {
     await run("sync:session-light", { sessionKey: 2 }, "failed", t(1));
     await run("sync:session-light", { sessionKey: 3 }, "succeeded", t(1));
     await run("sync:session-light", { sessionKey: 3 }, "failed", t(2));
+    await run("sync:session-light", { sessionKey: 5 }, "deferred", t(1));
     await run("sync:standings", { season: 2024, round: 1 }, "succeeded", t(1));
 
     const skip = (job: string, params: Record<string, unknown>, force = false) =>
@@ -52,6 +57,7 @@ describe("shouldSkip", () => {
     expect(await skip("sync:session-light", { sessionKey: 2 })).toBe(false);
     expect(await skip("sync:session-light", { sessionKey: 3 })).toBe(false);
     expect(await skip("sync:session-light", { sessionKey: 4 })).toBe(false);
+    expect(await skip("sync:session-light", { sessionKey: 5 })).toBe(false);
     expect(await skip("sync:session-light", { sessionKey: 1 }, true)).toBe(false);
     expect(await skip("sync:standings", { season: 2024, round: 1 })).toBe(true);
     expect(await skip("sync:standings", { season: 2024, round: 2 })).toBe(false);

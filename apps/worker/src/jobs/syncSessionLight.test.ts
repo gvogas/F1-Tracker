@@ -191,6 +191,25 @@ describe("syncSessionLight", () => {
     expect(await count()).toEqual(before);
   });
 
+  it("treats an OpenF1 404 (no rows) as empty: samples untouched, other tables written", async () => {
+    server.use(
+      ...openf1Routes({
+        intervals: new Response(null, { status: 404 }),
+      }),
+    );
+    const r = await run();
+    expect(r).toMatchObject({ samples: 0 });
+    const c = await count();
+    expect(c.samples).toBe(0);
+    expect(c.laps).toBe(lapFx.length);
+    expect(c.weather).toBeGreaterThan(0);
+    const [row] = await testDb.db
+      .select()
+      .from(ingestionRuns)
+      .where(eq(ingestionRuns.job, "sync:session-light"));
+    expect(row?.status).toBe("succeeded");
+  });
+
   it("leaves existing laps untouched when the laps endpoint returns []", async () => {
     await run();
     const before = await count();

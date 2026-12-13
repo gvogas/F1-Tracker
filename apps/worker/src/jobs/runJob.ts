@@ -23,6 +23,11 @@ function errorText(err: unknown): string {
   return frame ? `${err.message}\n${frame.trim()}` : err.message;
 }
 
+/** Jobs that skip themselves (e.g. inside a live window) return `{ deferredUntil }`. */
+export function isDeferred(result: unknown): result is { deferredUntil: Date } {
+  return typeof result === "object" && result !== null && "deferredUntil" in result;
+}
+
 /** Runs `fn` with ingestion_runs bookkeeping; rethrows on failure. */
 export async function runJob<T>(
   db: Db,
@@ -63,7 +68,11 @@ export async function runJob<T>(
   try {
     await db
       .update(ingestionRuns)
-      .set({ status: "succeeded", rowsWritten: rows, finishedAt: new Date() })
+      .set({
+        status: isDeferred(result) ? "deferred" : "succeeded",
+        rowsWritten: rows,
+        finishedAt: new Date(),
+      })
       .where(eq(ingestionRuns.id, run.id));
   } catch (bookkeepingErr) {
     log.error(`job ${name}: failed to record success`, { error: errorText(bookkeepingErr) });

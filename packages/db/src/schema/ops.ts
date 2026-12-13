@@ -1,7 +1,7 @@
 import { bigserial, integer, jsonb, pgEnum, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 import { sessions } from "./calendar.js";
 
-export const runStatus = pgEnum("run_status", ["running", "succeeded", "failed"]);
+export const runStatus = pgEnum("run_status", ["running", "succeeded", "failed", "deferred"]);
 
 export const ingestionRuns = pgTable("ingestion_runs", {
   id: bigserial("id", { mode: "number" }).primaryKey(),

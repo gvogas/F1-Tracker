@@ -1,8 +1,10 @@
+import { PgBoss } from "pg-boss";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { schema } from "@slipstream/db";
 import { startTestDb } from "@slipstream/db/testing";
 import {
   enqueuePostSessionJobs,
+  ensureQueues,
   planPostSessionJobs,
   selectForecastMeetings,
   type JobSender,
@@ -110,5 +112,34 @@ describe("db-backed scheduling helpers", () => {
     await seedMeeting(3, new Date(now.getTime() + 7 * d));
     await seedMeeting(4, new Date(now.getTime() + 8 * d));
     expect(await selectForecastMeetings(testDb.db, now)).toEqual([2, 3]);
+  });
+});
+
+describe("ensureQueues", () => {
+  let testDb: Awaited<ReturnType<typeof startTestDb>>;
+  let boss: PgBoss;
+  beforeAll(async () => {
+    testDb = await startTestDb();
+    boss = new PgBoss({ connectionString: testDb.url, schema: "pgboss" });
+    await boss.start();
+  });
+  afterAll(async () => {
+    await boss?.stop({ graceful: false });
+    await testDb?.stop();
+  });
+
+  it("dedupes post-session jobs by singletonKey, even on a pre-existing standard queue", async () => {
+    await boss.createQueue("sync.session-light"); // legacy: standard policy
+    await ensureQueues(boss);
+    expect((await boss.getQueue("sync.session-light"))?.policy).toBe("short");
+    const opts = {
+      startAfter: new Date(Date.now() + 3_600_000),
+      singletonKey: "sync:session-light:7",
+    };
+    const first = await boss.send("sync.session-light", { sessionKey: 7 }, opts);
+    const second = await boss.send("sync.session-light", { sessionKey: 7 }, opts);
+    expect(first).not.toBeNull();
+    expect(second).toBeNull();
+    await ensureQueues(boss); // idempotent
   });
 });
