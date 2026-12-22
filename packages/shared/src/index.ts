@@ -9,6 +9,7 @@ export * from "./liveWindow.js";
 export * from "./raceStatus.js";
 export * from "./seasons.js";
 export * from "./api/dto.js";
+export * from "./api/telemetry.js";
 export * from "./geo/outlinePath.js";
 export * from "./live/state.js";
 export * from "./live/reducer.js";

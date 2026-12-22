@@ -1,0 +1,16 @@
+{
+  "name": "@slipstream/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@slipstream/config": "workspace:*",
+    "@types/node": "^26.6.12"
+  }
+}

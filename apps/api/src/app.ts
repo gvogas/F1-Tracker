@@ -1,4 +1,6 @@
 import { createRequire } from "node:module";
+import { constants } from "node:zlib";
+import compress from "@fastify/compress";
 import cors from "@fastify/cors";
 import etag from "@fastify/etag";
 import rateLimit from "@fastify/rate-limit";
@@ -76,7 +78,13 @@ export function buildApp({ env, db, live, now = () => new Date() }: AppDeps): Fa
   );
 
   void app.register(rateLimit, { max: env.RATE_LIMIT_PER_MINUTE, timeWindow: "1 minute" });
-  void app.register(etag);
+  // Telemetry is mostly small integers, which compress about four to one. Brotli's default level
+  // is meant for files compressed once, not for every response. The live stream is not touched.
+  void app.register(compress, {
+    brotliOptions: { params: { [constants.BROTLI_PARAM_QUALITY]: 4 } },
+  });
+  // Weak, because the same answer goes out in several encodings.
+  void app.register(etag, { weak: true });
   void app.register(swagger, {
     openapi: {
       info: {

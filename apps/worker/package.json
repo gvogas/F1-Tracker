@@ -10,6 +10,7 @@
     "test": "vitest run",
     "dev": "tsx watch src/main.ts",
     "start": "node dist/main.js",
+    "live:replay-broadcast": "tsx src/replayBroadcast.ts",
     "backfill": "tsx src/backfill.ts"
   },
   "dependencies": {

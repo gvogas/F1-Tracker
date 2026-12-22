@@ -294,6 +294,27 @@ const cells = (row: HTMLElement) =>
     .getAllByRole("cell")
     .map((c) => c.textContent);
 
+describe("pages that cannot be shown", () => {
+  it("says so for an unknown address, inside the app", async () => {
+    open("/nowhere");
+    expect(await screen.findByText("There is no such page")).toBeDefined();
+    expect(screen.getByRole("link", { name: "Standings" })).toBeDefined();
+  });
+
+  it("keeps the rest of the app when a page fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    responses["/api/home"] = { ...home, latestRace: {} };
+    try {
+      open("/");
+      expect(await screen.findByText("This page could not be shown")).toBeDefined();
+      expect(screen.getByRole("link", { name: "Standings" })).toBeDefined();
+    } finally {
+      responses["/api/home"] = home;
+      vi.restoreAllMocks();
+    }
+  });
+});
+
 describe("home", () => {
   it("counts down to the next session and offers the latest race", async () => {
     open("/");

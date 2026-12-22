@@ -102,6 +102,26 @@ describe("app", () => {
     await direct.close();
   });
 
+  it("compresses large answers and still revalidates them", async () => {
+    const app = buildApp({ env, db, live });
+    const url = "/docs/json";
+    const plain = await app.inject({ url, headers: { "accept-encoding": "identity" } });
+    const packed = await app.inject({ url, headers: { "accept-encoding": "br" } });
+    expect(plain.headers["content-encoding"]).toBeUndefined();
+    expect(packed.headers["content-encoding"]).toBe("br");
+    expect(packed.rawPayload.length).toBeLessThan(plain.rawPayload.length / 3);
+    expect(packed.headers["vary"]).toMatch(/accept-encoding/i);
+    const etag = packed.headers["etag"] as string;
+    expect(etag).toMatch(/^W\//);
+    const again = await app.inject({
+      url,
+      headers: { "accept-encoding": "br", "if-none-match": etag },
+    });
+    expect(again.statusCode).toBe(304);
+    expect(again.rawPayload.length).toBe(0);
+    await app.close();
+  });
+
   it("rate limits the API but not /healthz", async () => {
     const app = buildApp({ env: { ...env, RATE_LIMIT_PER_MINUTE: 1 }, db, live });
     const url = "/api/calendar/1999"; // rejected by validation, so no query runs

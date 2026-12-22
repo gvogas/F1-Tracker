@@ -1,4 +1,5 @@
 import { createRouter, type RouterHistory } from "@tanstack/react-router";
+import { RouteError, RouteNotFound } from "./components/RouteFallbacks";
 import { rootRoute } from "./root";
 import { calendarRoute } from "./routes/calendar";
 import { driverRoute } from "./routes/driver";
@@ -22,7 +23,13 @@ const routeTree = rootRoute.addChildren([
 
 /** `history` defaults to the browser's; tests pass a memory one. */
 export const createAppRouter = (history?: RouterHistory) =>
-  createRouter({ routeTree, scrollRestoration: true, ...(history ? { history } : {}) });
+  createRouter({
+    routeTree,
+    scrollRestoration: true,
+    defaultErrorComponent: RouteError,
+    defaultNotFoundComponent: RouteNotFound,
+    ...(history ? { history } : {}),
+  });
 
 export const router = createAppRouter();
 

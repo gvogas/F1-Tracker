@@ -5,20 +5,25 @@ import { isRace, useLive } from "../../live/store";
 import type { Replay } from "../../live/useReplay";
 import { STATUS } from "./SessionBar";
 
-const elapsed = (ms: number) => formatRaceTime(Math.floor(ms / 1000) * 1000).replace(/\.000$/, "");
+const elapsed = (ms: number) =>
+  formatRaceTime(Math.max(0, Math.floor(ms / 1000) * 1000)).replace(/\.000$/, "");
 const buttonClass = "cursor-pointer border border-line px-3 py-1.5 text-xs font-bold hover:bg-bg-2";
 
 export function PlaybackBar({ replay }: { replay: Replay }) {
   const { clock, timeline, retry } = replay;
   const { start, end, laps, statuses } = timeline;
+  // To the second, counted from the start: finer steps would only cost renders.
+  const shown = useLive((s) => start + Math.floor((s.at - start) / 1000) * 1000);
   const { playing, speed, buffering } = useSyncExternalStore(clock.subscribe, clock.status);
-  const shown = useLiveAt();
   // While buffering the state on screen stays behind the clock.
   const at = buffering ? clock.now() : shown;
   const race = useLive(isRace);
   const span = end - start;
   const percent = (t: number) => ((Math.min(end, Math.max(start, t)) - start) / span) * 100;
-  const lap = laps.findLast((l) => l.at <= at)?.lap;
+  const lapAt = (t: number) => laps.findLast((l) => l.at <= t)?.lap;
+  // Not from `shown`, which would still name the lap before for up to a second.
+  const shownLap = useLive((s) => lapAt(s.at));
+  const lap = buffering ? lapAt(at) : shownLap;
   const position = `${race && lap !== undefined ? `Lap ${lap}, ` : ""}${elapsed(at - start)}`;
   const flagged = statuses.flatMap((s, i) =>
     s.status === "clear" || s.status === "finished"
@@ -143,6 +148,3 @@ export function PlaybackBar({ replay }: { replay: Replay }) {
     </section>
   );
 }
-
-/** Session time on screen, to the second: finer steps would only cost renders. */
-const useLiveAt = (): number => useLive((s) => Math.floor(s.at / 1000) * 1000);

@@ -1,7 +1,7 @@
 # Slipstream — Design Spec
 
 **Date:** 2026-12-12
-**Status:** Draft, awaiting review
+**Status:** Built, except deployment and the F1 static archive fallback (§5)
 **One-liner:** An F1 live timing and telemetry app. It shows live sessions, lets you replay any session since 2023, and covers standings, the calendar and driver stats.
 **Purpose:** A portfolio project for full-stack roles. Every architectural choice should be easy to explain in an interview.
 

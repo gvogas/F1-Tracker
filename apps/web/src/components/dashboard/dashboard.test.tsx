@@ -185,6 +185,34 @@ describe("session panels", () => {
 });
 
 describe("PlaybackBar", () => {
+  it("counts from a start that is not on a whole second", () => {
+    const { store, show } = setUp([]);
+    const start = 1_700_000_000_437;
+    store.setState((s) => ({ live: { ...s.live!, at: start } }));
+    const clock = new PlaybackClock(start, start + 60_000);
+    show(
+      <PlaybackBar
+        replay={{
+          store,
+          now: () => start,
+          clock,
+          timeline: {
+            start,
+            end: start + 60_000,
+            laps: [{ lap: 1, at: start + 1_500 }],
+            statuses: [],
+            events: [],
+          } as never,
+          retry: null,
+        }}
+      />,
+    );
+    const slider = screen.getByRole<HTMLInputElement>("slider");
+    expect(slider.getAttribute("aria-valuetext")).toBe("0:00");
+    act(() => store.setState((s) => ({ live: { ...s.live!, at: start + 1_999 } })));
+    expect(slider.getAttribute("aria-valuetext")).toBe("Lap 1, 0:01");
+  });
+
   it("plays, changes speed, scrubs and jumps to a lap", () => {
     const { store, show } = setUp([]);
     const clock = new PlaybackClock(0, 600_000, () => 0);

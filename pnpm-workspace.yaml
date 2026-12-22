@@ -1,6 +1,7 @@
 packages:
   - "apps/*"
   - "packages/*"
+  - "e2e"
 
 # pnpm 10 blocks dependency build scripts by default; allow only what is needed.
 onlyBuiltDependencies:

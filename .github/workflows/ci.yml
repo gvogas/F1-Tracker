@@ -24,5 +24,39 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm exec prettier --check .
       # Docker is preinstalled on the runner, so Testcontainers needs no service block.
       - run: pnpm turbo run lint typecheck test build
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      db:
+        image: postgres:17
+        ports: ["5432:5432"]
+        env:
+          POSTGRES_USER: slipstream
+          POSTGRES_PASSWORD: slipstream
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      DATABASE_URL: postgres://slipstream:slipstream@127.0.0.1:5432/slipstream
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run build
+      - run: pnpm --filter @slipstream/db migrate
+      - run: pnpm --filter @slipstream/db demo
+      - run: pnpm --filter @slipstream/e2e exec playwright install --with-deps chromium
+      - run: pnpm --filter @slipstream/e2e e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-traces
+          path: e2e/test-results
+          if-no-files-found: ignore
