@@ -80,7 +80,8 @@ export function QueryView<T>({
       </p>
     );
   }
-  if (query.isError) {
+  // A failed refresh keeps showing what was loaded before.
+  if (query.isLoadingError) {
     const { error } = query;
     if (error instanceof ApiError && error.status === 404) {
       return <Message title="Not found">{error.message}</Message>;

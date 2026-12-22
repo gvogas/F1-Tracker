@@ -35,6 +35,9 @@ function NotFound() {
   );
 }
 
+const ON_ITS_WAY_MS = 2 * 24 * 3_600_000;
+const since = (iso: string) => Date.now() - Date.parse(iso);
+
 function Load({ sessionKey }: { sessionKey: number }) {
   const { data, error, retry } = useReplayData(sessionKey);
   if (error instanceof ApiError && error.status === 404) return <NotFound />;
@@ -46,9 +49,11 @@ function Load({ sessionKey }: { sessionKey: number }) {
         <Message
           title={`There is no timing for the ${data.session.meeting.name} ${data.session.name}`}
         >
-          {Date.parse(data.session.endsAt) > Date.now()
+          {since(data.session.endsAt) < 0
             ? "The session has not finished yet. "
-            : "It may still be on its way: timing arrives shortly after a session ends. "}
+            : since(data.session.endsAt) < ON_ITS_WAY_MS
+              ? "It may still be on its way: timing arrives shortly after a session ends. "
+              : "None was recorded, or the session did not take place. "}
           <Picker />
         </Message>
       ) : error ? (

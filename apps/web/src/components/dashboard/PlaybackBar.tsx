@@ -17,6 +17,8 @@ export function PlaybackBar({ replay }: { replay: Replay }) {
   const { playing, speed, buffering } = useSyncExternalStore(clock.subscribe, clock.status);
   // While buffering the state on screen stays behind the clock.
   const at = buffering ? clock.now() : shown;
+  // `at` is rounded down, so it rarely reaches the end.
+  const ended = clock.now() >= end;
   const race = useLive(isRace);
   const span = end - start;
   const percent = (t: number) => ((Math.min(end, Math.max(start, t)) - start) / span) * 100;
@@ -40,7 +42,7 @@ export function PlaybackBar({ replay }: { replay: Replay }) {
         onClick={() => (playing ? clock.pause() : clock.play())}
         className={`${buttonClass} w-20 bg-text text-bg-0 hover:bg-muted`}
       >
-        {playing ? "Pause" : at >= end ? "Replay" : "Play"}
+        {playing ? "Pause" : ended ? "Replay" : "Play"}
       </button>
       <fieldset className="flex pl-px">
         <legend className="sr-only">Speed</legend>

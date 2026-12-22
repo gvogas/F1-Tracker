@@ -16,40 +16,54 @@ export interface AuthState {
 const store = createStore<AuthState>()(() => ({ status: "signed-out", name: null }));
 export const useAuth = (): AuthState => useStore(store);
 
-const listeners = new Set<(token: string) => void>();
-/** Called with an access token once per sign-in, including one remembered from before. */
-export const onSignIn = (listener: (token: string) => void): void => void listeners.add(listener);
+type SignInListener = (token: string, fresh: boolean) => void;
+const signInListeners = new Set<SignInListener>();
+/** Called with an access token once per visit; `fresh` unless the sign-in was remembered. */
+export const onSignIn = (listener: SignInListener): void => void signInListeners.add(listener);
+const signOutListeners = new Set<() => void>();
+export const onSignOut = (listener: () => void): void => void signOutListeners.add(listener);
+
+/** GitHub has just sent the browser back with a sign-in. */
+let fresh = false;
 
 let client: Promise<SupabaseClient> | null = null;
 
 /** Loads Supabase's library the first time someone needs it: most visitors never sign in. */
 function getClient(): Promise<SupabaseClient> {
-  client ??= import("@supabase/supabase-js").then(({ createClient }) => {
-    const supabase = createClient(URL_!, KEY!, {
-      auth: { flowType: "pkce", storageKey: STORAGE_KEY },
-    });
-    supabase.auth.onAuthStateChange((_event, session) => {
-      const before = store.getState().status;
-      const data = session?.user.user_metadata as { user_name?: string } | undefined;
-      store.setState(
-        session
-          ? { status: "signed-in", name: data?.user_name ?? session.user.email ?? null }
-          : { status: "signed-out", name: null },
-      );
-      if (session && before !== "signed-in") {
-        for (const listener of listeners) listener(session.access_token);
-      }
-    });
-    return supabase;
+  client ??= load().catch((err: unknown) => {
+    // Forget the failure, so that the next call tries again.
+    client = null;
+    throw err;
   });
   return client;
+}
+
+async function load(): Promise<SupabaseClient> {
+  const { createClient } = await import("@supabase/supabase-js");
+  const supabase = createClient(URL_!, KEY!, {
+    auth: { flowType: "pkce", storageKey: STORAGE_KEY },
+  });
+  supabase.auth.onAuthStateChange((event, session) => {
+    const before = store.getState().status;
+    const data = session?.user.user_metadata as { user_name?: string } | undefined;
+    store.setState(
+      session
+        ? { status: "signed-in", name: data?.user_name ?? session.user.email ?? null }
+        : { status: "signed-out", name: null },
+    );
+    if (session && before !== "signed-in") {
+      for (const listener of signInListeners) listener(session.access_token, fresh);
+    }
+    if (event === "SIGNED_OUT") for (const listener of signOutListeners) listener();
+  });
+  return supabase;
 }
 
 /** Picks up a remembered session, or one that GitHub has just sent the browser back with. */
 export function resumeSession(): void {
   if (!authEnabled) return;
-  const returning = new URLSearchParams(location.search).has("code");
-  if (!returning && localStorage.getItem(STORAGE_KEY) === null) return;
+  fresh = new URLSearchParams(location.search).has("code");
+  if (!fresh && localStorage.getItem(STORAGE_KEY) === null) return;
   store.setState({ status: "loading" });
   getClient().catch(() => store.setState({ status: "signed-out" }));
 }

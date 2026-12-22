@@ -1,10 +1,5 @@
-import {
-  createOutlinePath,
-  type Circuit,
-  type Point,
-  type SessionDetail,
-} from "@slipstream/shared";
-import { useEffect, useRef, type PointerEvent } from "react";
+import { createOutlinePath, type Circuit, type Point } from "@slipstream/shared";
+import { useEffect, useRef, type MouseEvent } from "react";
 import type { PositionSource } from "../../live/positions";
 import { focusOf, usePlayback } from "../../live/store";
 import type { TelemetryStatus } from "../../live/useTelemetry";
@@ -54,12 +49,13 @@ function resolveColour(style: CSSStyleDeclaration, colour: string): string {
 
 export function TrackMap({
   circuit,
-  start,
+  origin,
   source,
   status,
 }: {
   circuit: Circuit | null;
-  start: SessionDetail["start"];
+  /** Where on the outline the start line is, as a part of its length. */
+  origin: number;
   source: PositionSource | null;
   status: TelemetryStatus;
 }) {
@@ -82,7 +78,6 @@ export function TrackMap({
     ].map(colour) as [string, string, string, string];
 
     const path = createOutlinePath(outline);
-    const origin = start?.fraction ?? 0;
     let view: View = { scale: 1, dx: 0, dy: 0 };
     let [width, height] = [0, 0];
     const place = ([x, y]: Point): Point => [x * view.scale + view.dx, y * view.scale + view.dy];
@@ -101,10 +96,9 @@ export function TrackMap({
         if (i === 0) shape.moveTo(x, y);
         else shape.lineTo(x, y);
       });
+      // Resizing has cleared the canvas.
+      draw();
     };
-    resize();
-    const observer = new ResizeObserver(resize);
-    observer.observe(canvas);
 
     const draw = () => {
       const { live, ...ui } = store.getState();
@@ -172,10 +166,13 @@ export function TrackMap({
       }
     };
 
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(canvas);
+
     let frame = 0;
     let timer: ReturnType<typeof setInterval> | undefined;
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      draw();
       timer = setInterval(draw, REDUCED_MS);
     } else {
       const loop = () => {
@@ -189,9 +186,9 @@ export function TrackMap({
       clearInterval(timer);
       observer.disconnect();
     };
-  }, [outline, start, source, store, now]);
+  }, [outline, origin, source, store, now]);
 
-  const pick = (e: PointerEvent<HTMLCanvasElement>) => {
+  const pick = (e: MouseEvent<HTMLCanvasElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
     const [x, y] = [e.clientX - box.left, e.clientY - box.top];
     const nearest = drawn.current
@@ -212,13 +209,16 @@ export function TrackMap({
         )}
       </div>
       {outline ? (
-        <canvas
-          ref={canvasRef}
-          role="img"
-          aria-label={`Cars on a map of ${circuit!.name}. The timing table lists the same cars.`}
-          onPointerDown={pick}
-          className="h-72 w-full dash:h-auto dash:min-h-96 dash:flex-1"
-        />
+        // Out of the flow, or the canvas's own size would hold the panel open.
+        <div className="relative h-72 dash:h-auto dash:min-h-96 dash:flex-1">
+          <canvas
+            ref={canvasRef}
+            role="img"
+            aria-label={`Cars on a map of ${circuit!.name}. The timing table lists the same cars.`}
+            onClick={pick}
+            className="absolute inset-0 size-full"
+          />
+        </div>
       ) : (
         <p className="px-3 py-16 text-center text-sm text-muted">
           There is no map of this circuit.

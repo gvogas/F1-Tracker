@@ -41,6 +41,8 @@ function Sessions({ season }: { season: number }) {
       {({ meetings }) => {
         const now = Date.now();
         const past = meetings
+          // The rest without a round were cancelled, but keep their place in the calendar.
+          .filter((m) => m.round !== null || /testing/i.test(m.name))
           .map((m) => ({ ...m, sessions: m.sessions.filter((s) => Date.parse(s.endsAt) < now) }))
           .filter((m) => m.sessions.length > 0)
           .toReversed();

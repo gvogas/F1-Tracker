@@ -388,7 +388,7 @@ describe("followStream", () => {
     });
 
     first!.dispatchEvent(new Event("error")); // dropped: the browser reconnects by itself
-    vi.advanceTimersByTime(60_000);
+    vi.advanceTimersByTime(10_000);
     expect(FakeEventSource.all).toHaveLength(1);
     first!.readyState = 2;
     first!.dispatchEvent(new Event("error"));
@@ -398,5 +398,35 @@ describe("followStream", () => {
 
     stop();
     expect(FakeEventSource.all[1]!.readyState).toBe(2);
+  });
+
+  it("says so and connects again when an open stream goes silent", () => {
+    const store = createDashboardStore();
+    let status: StreamStatus = "connecting";
+    const stop = followStream(store, new LiveClock(() => 0), (s) => (status = s));
+    const latest = () => FakeEventSource.all.at(-1)!;
+    latest().dispatchEvent(new Event("open"));
+    // Nothing is on air: silence is fine.
+    latest().send("snapshot", { state: null });
+    vi.advanceTimersByTime(60_000);
+    expect([status, FakeEventSource.all.length]).toEqual(["open", 1]);
+
+    latest().send("snapshot", { state: state() });
+    vi.advanceTimersByTime(19_000);
+    latest().send("delta", { at: T0 + 19_000, events: [] });
+    vi.advanceTimersByTime(19_000);
+    expect(status).toBe("open");
+    vi.advanceTimersByTime(1_000);
+    expect([status, FakeEventSource.all.length]).toEqual(["reconnecting", 2]);
+    expect(FakeEventSource.all[0]!.readyState).toBe(2);
+    // The API still answers with what it last knew. Only news counts.
+    latest().dispatchEvent(new Event("open"));
+    latest().send("snapshot", { state: state() });
+    expect(status).toBe("reconnecting");
+    latest().send("delta", { at: T0 + 60_000, events: [] });
+    expect(status).toBe("open");
+    stop();
+    vi.advanceTimersByTime(60_000);
+    expect(FakeEventSource.all).toHaveLength(2);
   });
 });

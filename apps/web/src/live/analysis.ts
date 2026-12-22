@@ -1,5 +1,13 @@
 import type { Lap, LiveState, Stint } from "@slipstream/shared";
 
+/** When each lap was finished, in order. */
+export const lapEnds = (laps: Lap[]): number[] =>
+  laps
+    .flatMap((l) =>
+      l.startedAt === null || l.lapMs === null ? [] : [Date.parse(l.startedAt) + l.lapMs],
+    )
+    .sort((a, b) => a - b);
+
 /**
  * How far each driver was behind the first car to finish the same lap, for laps finished by
  * `now`. A replay must not show laps that have not happened yet.

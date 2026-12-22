@@ -34,14 +34,14 @@ function Panels() {
   const sessionKey = useLive((s) => s.session.sessionKey);
   const race = useLive(isRace);
   const session = useQuery(sessionQuery(sessionKey)).data;
-  const { source, status } = usePositionSource(session);
+  const { source, status, origin } = usePositionSource(session);
   return (
     <>
       <div className="grid gap-4 dash:grid-cols-[20rem_minmax(0,1fr)] xl:grid-cols-[20rem_minmax(0,1fr)_20rem]">
         <Tower />
         <TrackMap
           circuit={session?.circuit ?? null}
-          start={session?.start ?? null}
+          origin={origin}
           source={source}
           status={status}
         />

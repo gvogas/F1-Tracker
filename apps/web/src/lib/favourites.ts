@@ -2,7 +2,7 @@ import type { Favourites } from "@slipstream/shared";
 import { useStore } from "zustand";
 import { persist } from "zustand/middleware";
 import { createStore } from "zustand/vanilla";
-import { accessToken, onSignIn } from "./auth";
+import { accessToken, onSignIn, onSignOut } from "./auth";
 import { request } from "./api";
 
 const NONE: Favourites = { driverId: null, teamId: null };
@@ -34,10 +34,13 @@ export async function setFavourites(change: Partial<Favourites>): Promise<void> 
   if (token !== null) await save(token, favouritesStore.getState());
 }
 
-/** On signing in, the account's favourites win; an account without any takes the browser's. */
-export async function syncFavourites(token: string): Promise<void> {
+/**
+ * The account's favourites win. Only on a fresh sign-in does an account without any take the
+ * browser's: later, having none means they were cleared on another device.
+ */
+export async function syncFavourites(token: string, fresh: boolean): Promise<void> {
   const saved = await request<Favourites>(PATH, { token });
-  if (saved.driverId !== null || saved.teamId !== null) {
+  if (!fresh || saved.driverId !== null || saved.teamId !== null) {
     favouritesStore.setState(saved);
     return;
   }
@@ -46,8 +49,11 @@ export async function syncFavourites(token: string): Promise<void> {
   await save(token, { driverId: local.driverId, teamId: local.teamId });
 }
 
-onSignIn((token) => {
-  syncFavourites(token).catch((err: unknown) => {
+onSignIn((token, fresh) => {
+  syncFavourites(token, fresh).catch((err: unknown) => {
     console.warn("Could not load favourites from the account", err);
   });
 });
+
+// They belong to the account, which the next person to use this browser may not.
+onSignOut(() => favouritesStore.setState(NONE));
