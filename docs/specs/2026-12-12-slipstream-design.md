@@ -135,7 +135,7 @@
 | `sync:forecasts` | every 3 h during race weeks | Open-Meteo hourly forecast at the circuit's coordinates, written to `weather_forecasts` |
 | `sync:session-light` | 45 min after each session ends (outside the OpenF1 live window), plus a one-off backfill for 2023 onward | OpenF1 laps, stints, pit, position, intervals, race_control and weather, plus Jolpica results (race, sprint and qualifying). Recorded as `incomplete`, and retried, while OpenF1 has no drivers or laps. Replaces the provisional rows the live recorder wrote |
 | `sync:standings` | after each race's `sync:session-light` | Jolpica standings for the season |
-| `hydrate:telemetry` | on demand (the API enqueues it), singleton per session; deferred during live windows | OpenF1 location and car_data. If OpenF1 fails, it falls back to the F1 static archive (`Position.z` / `CarData.z`). Then pack into chunks, set status `ready`, then evict if over budget |
+| `hydrate:telemetry` | on demand: the API sets `telemetry_status = queued` and sends `NOTIFY telemetry_requested`; singleton per session; deferred during live windows | OpenF1 location and car_data. (A fallback to the F1 static archive, `Position.z` / `CarData.z`, is not built yet.) Then pack into chunks, set status `ready`, then evict if over budget |
 | live session (`apps/worker/src/live`, a supervised loop, not a pg-boss job) | runs when a session is inside `[starts_at − 15 min, ends_at + 30 min]` | subscribes to the F1 Live Timing SignalR hub (no auth) and gets the initial state, then streams diffs. A source adapter translates the feed's topics into normalised `LiveEvent`s. Also records timing samples, laps, stints, race control and weather provisionally. Reconnects with backoff, and falls back to the replay broadcast for five minutes after repeated failures |
 | (all OpenF1 jobs) | deferred while any session is in its live window | a scheduler guard, so free-tier calls never hit OpenF1 during live sessions |
 | replay broadcast (same loop) | runs whenever no session is live | plays the latest race's stored data at 1× through the same `LiveEvent` path and loops it, with `mode: "replay"` |
@@ -158,9 +158,9 @@ GET  /api/sessions/:sessionKey                 session + entries + circuit outli
 GET  /api/sessions/:sessionKey/laps|stints|pit-stops|race-control|results|weather
 GET  /api/sessions/:sessionKey/timing?from&to   timing_samples in [from, to), at most 30 min,
                                                plus each driver's state just before `from`
-GET  /api/sessions/:sessionKey/telemetry?from&to&drivers=
+GET  /api/sessions/:sessionKey/telemetry?from&to&kind=location|car&drivers=
        200 → packed chunks
-       202 → { status: "queued"|"hydrating" } and enqueues hydrate:telemetry
+       202 → { status: "queued"|"hydrating"|"failed"|"unavailable" }; asks for hydration when needed
 GET  /api/standings/:season/drivers|constructors   latest table, with per-round history
 GET  /api/standings/:season/races              every driver's result in every race
 GET  /api/drivers/:driverId                    profile + career summary

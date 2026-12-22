@@ -14,3 +14,5 @@ export * from "./live/state.js";
 export * from "./live/reducer.js";
 export * from "./live/timeline.js";
 export * from "./live/estimate.js";
+export * from "./geo/fitTransform.js";
+export * from "./telemetry.js";

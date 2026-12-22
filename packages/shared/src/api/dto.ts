@@ -91,6 +91,8 @@ export const SessionDetailDto = SessionSummaryDto.extend({
   telemetryStatus: z.enum(["none", "queued", "hydrating", "ready", "failed", "evicted"]),
   meeting: MeetingSummaryDto,
   circuit: CircuitDto.nullable(),
+  /** Where the lap starts along the outline, once GPS has shown it. */
+  start: z.object({ fraction: z.number(), reversed: z.boolean() }).nullable(),
   entries: z.array(z.object({ driverNumber: int, driver: DriverRefDto, team: TeamRefDto })),
 });
 

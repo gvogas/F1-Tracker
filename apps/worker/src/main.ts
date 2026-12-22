@@ -1,4 +1,4 @@
-import { createDb } from "@slipstream/db";
+import { TELEMETRY_CHANNEL, createDb } from "@slipstream/db";
 import { startBoss } from "./boss.js";
 import { EnvError, loadWorkerEnv } from "./env.js";
 import {
@@ -6,10 +6,18 @@ import {
   handleForecasts,
   handleSessionLight,
   handleStandings,
+  handleTelemetry,
 } from "./handlers.js";
+import { requestTelemetry } from "./jobs/hydrateTelemetry.js";
 import { failStaleRuns } from "./jobs/runJob.js";
 import { startLive } from "./live/supervisor.js";
-import { CALENDAR_CRON, FORECASTS_CRON, ensureQueues, queueName } from "./schedule.js";
+import {
+  CALENDAR_CRON,
+  FORECASTS_CRON,
+  enqueueTelemetry,
+  ensureQueues,
+  queueName,
+} from "./schedule.js";
 import { createClients } from "./upstream/clients.js";
 
 try {
@@ -38,7 +46,29 @@ try {
   await boss.schedule(queueName("sync:calendar"), CALENDAR_CRON, null, { tz: "UTC" });
   await boss.schedule(queueName("sync:forecasts"), FORECASTS_CRON, null, { tz: "UTC" });
 
-  const live = await startLive({ db, sql: client.sql, feedUrl: env.F1_LIVE_URL });
+  await boss.work<{ sessionKey: number }>(queueName("hydrate:telemetry"), (jobs) =>
+    handleTelemetry({ ...deps, budgetMb: env.TELEMETRY_BUDGET_MB }, jobs),
+  );
+
+  const queueTelemetry = (): void => {
+    enqueueTelemetry(db, boss, new Date()).catch((err: unknown) => {
+      console.error("could not queue telemetry", err);
+    });
+  };
+  // The session row is the request and the notification only a nudge, so one sent while the
+  // worker was away is picked up on (re)connecting.
+  await client.sql.listen(TELEMETRY_CHANNEL, queueTelemetry, queueTelemetry);
+
+  const live = await startLive({
+    db,
+    sql: client.sql,
+    feedUrl: env.F1_LIVE_URL,
+    onReplay: (sessionKey) => {
+      requestTelemetry(db, sessionKey).then(queueTelemetry, (err: unknown) => {
+        console.error("could not request telemetry", err);
+      });
+    },
+  });
 
   const shutdown = (): void => {
     void Promise.all([live.stop(), boss.stop()])

@@ -6,6 +6,8 @@ const schema = z.object({
   OPENF1_RPM: z.coerce.number().int().positive().default(20),
   JOLPICA_RPS: z.coerce.number().int().positive().default(4),
   JOLPICA_RPH: z.coerce.number().int().positive().default(200),
+  /** Stored telemetry above this is evicted, least recently watched first. */
+  TELEMETRY_BUDGET_MB: z.coerce.number().positive().default(250),
   F1_LIVE_URL: z.url().default("https://livetiming.formula1.com/signalr"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
 });
