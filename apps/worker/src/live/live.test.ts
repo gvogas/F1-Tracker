@@ -21,9 +21,9 @@ let testDb: Awaited<ReturnType<typeof startTestDb>>;
 const server = setupServer();
 
 beforeAll(async () => {
-  // Database traffic is not HTTP, so only the feed goes through msw.
-  server.listen({ onUnhandledRequest: "error" });
+  // The database first: starting its container talks HTTP to Docker, which msw would refuse.
   testDb = await startTestDb();
+  server.listen({ onUnhandledRequest: "error" });
   const { db } = testDb;
   await db.insert(schema.teams).values([
     { id: "red_bull", name: "Red Bull", colour: "#3671c6" },
