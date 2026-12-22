@@ -17,7 +17,9 @@ import type { ApiEnv } from "./env.js";
 import type { RouteDeps } from "./http.js";
 import { calendarRoutes } from "./routes/calendar.js";
 import { driverRoutes } from "./routes/drivers.js";
+import type { LiveHub } from "./liveHub.js";
 import { homeRoutes } from "./routes/home.js";
+import { liveRoutes } from "./routes/live.js";
 import { sessionRoutes } from "./routes/sessions.js";
 import { standingsRoutes } from "./routes/standings.js";
 
@@ -26,10 +28,11 @@ const { version } = createRequire(import.meta.url)("../package.json") as { versi
 export interface AppDeps {
   env: ApiEnv;
   db: Db;
+  live: LiveHub;
   now?: () => Date;
 }
 
-export function buildApp({ env, db, now = () => new Date() }: AppDeps): FastifyInstance {
+export function buildApp({ env, db, live, now = () => new Date() }: AppDeps): FastifyInstance {
   const app = Fastify({
     logger: env.LOG_LEVEL === "silent" ? false : { level: env.LOG_LEVEL },
     genReqId: () => crypto.randomUUID(),
@@ -89,6 +92,7 @@ export function buildApp({ env, db, now = () => new Date() }: AppDeps): FastifyI
   void app.register(standingsRoutes, deps);
   void app.register(driverRoutes, deps);
   void app.register(homeRoutes, deps);
+  void app.register(liveRoutes, { live, prefix: "/api" });
 
   return app;
 }

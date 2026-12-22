@@ -1,7 +1,6 @@
 {
   "extends": "@slipstream/config/tsconfig.base.json",
   "compilerOptions": {
-    "lib": ["ES2024"],
     "noEmit": true
   },
   "include": ["src", "vitest.config.ts", "eslint.config.js"]

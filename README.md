@@ -26,6 +26,10 @@ With Postgres running and `DATABASE_URL` exported, `pnpm --filter @slipstream/ap
 
 The web dev server on port 5173 forwards `/api` to it. When building the web app for a host that does not serve the API itself, set `VITE_API_URL` to the API's origin.
 
+## Live
+
+`pnpm --filter @slipstream/worker dev` also keeps something on air. During a session it follows the F1 Live Timing feed. Otherwise it plays the latest race it has data for, on a loop, through the same path. The API relays either one at `/api/live/stream` as server-sent events. Run one worker at a time, and give it a direct Postgres connection: transaction poolers do not support `LISTEN`.
+
 ## Data sources
 
 | Source                                                          | Used for                                                             |

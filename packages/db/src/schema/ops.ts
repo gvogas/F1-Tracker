@@ -1,4 +1,14 @@
-import { bigserial, integer, jsonb, pgEnum, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import {
+  bigint,
+  bigserial,
+  integer,
+  jsonb,
+  pgEnum,
+  pgSequence,
+  pgTable,
+  text,
+  timestamp,
+} from "drizzle-orm/pg-core";
 import { sessions } from "./calendar.js";
 
 // "incomplete": the job ran without error but upstream has not published the core data yet.
@@ -29,5 +39,15 @@ export const unresolvedEntries = pgTable("unresolved_entries", {
   driverNumber: integer("driver_number").notNull(),
   raw: jsonb("raw").notNull(),
   reason: text("reason").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+}).enableRLS();
+
+/** Numbers live batches, so a sequence never restarts with the worker. */
+export const liveSeq = pgSequence("live_seq");
+
+/** Live batches too large for a NOTIFY payload (8 KB). Kept for a few minutes. */
+export const liveBatches = pgTable("live_batches", {
+  seq: bigint("seq", { mode: "number" }).primaryKey(),
+  batch: jsonb("batch").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
 }).enableRLS();

@@ -120,6 +120,7 @@
 
 **Users and operations**
 - `user_favourites` (user_id uuid = Supabase `auth.users.id`, driver_id nullable, team_id nullable)
+- `live_batches` (seq, batch, created_at) and the `live_seq` sequence. See §5
 - `ingestion_runs` (id, job, started_at, finished_at, status, rows_written, error)
 
 **Indexes:** every timing table is indexed on `(session_key, at)`. Standings are indexed on `(season, round)`.
@@ -135,13 +136,14 @@
 | `sync:session-light` | 45 min after each session ends (outside the OpenF1 live window), plus a one-off backfill for 2023 onward | OpenF1 laps, stints, pit, position, intervals, race_control and weather, plus Jolpica results (race, sprint and qualifying). Recorded as `incomplete`, and retried, while OpenF1 has no drivers or laps. Replaces the provisional rows the live recorder wrote |
 | `sync:standings` | after each race's `sync:session-light` | Jolpica standings for the season |
 | `hydrate:telemetry` | on demand (the API enqueues it), singleton per session; deferred during live windows | OpenF1 location and car_data. If OpenF1 fails, it falls back to the F1 static archive (`Position.z` / `CarData.z`). Then pack into chunks, set status `ready`, then evict if over budget |
-| `live:signalr` | starts when a session is inside `[starts_at − 15 min, ends_at + 30 min]` | subscribes to the F1 Live Timing SignalR hub (no auth) and gets the initial state, then streams diffs. A source adapter translates the feed's topics into normalised `LiveEvent`s. Also records `timing_samples` and `race_control` provisionally. Reconnects with backoff |
+| live session (`apps/worker/src/live`, a supervised loop, not a pg-boss job) | runs when a session is inside `[starts_at − 15 min, ends_at + 30 min]` | subscribes to the F1 Live Timing SignalR hub (no auth) and gets the initial state, then streams diffs. A source adapter translates the feed's topics into normalised `LiveEvent`s. Also records timing samples, laps, stints, race control and weather provisionally. Reconnects with backoff, and falls back to the replay broadcast for five minutes after repeated failures |
 | (all OpenF1 jobs) | deferred while any session is in its live window | a scheduler guard, so free-tier calls never hit OpenF1 during live sessions |
-| `live:replay-broadcast` | runs whenever no session is live | plays the latest race's stored data at 1× through the same `LiveEvent` path and loops it, with `mode: "replay"` |
+| replay broadcast (same loop) | runs whenever no session is live | plays the latest race's stored data at 1× through the same `LiveEvent` path and loops it, with `mode: "replay"` |
 
 **Path from worker to API**
 - The worker writes events to the DB, then sends `NOTIFY live, <batch>`.
 - Batches stay under Postgres's 8 KB payload limit. If a batch is larger, it's written to `live_batches` and the notification carries only a pointer.
+- An API that has just connected sends `NOTIFY live_hello`, and the worker answers with the whole state. So a restarted API or a lost batch heals itself.
 
 ---
 
@@ -206,7 +208,7 @@ PUT  /api/me/favourites            (auth)
 - **Track map:** Canvas 2D with interpolation in `requestAnimationFrame` between samples, so cars move smoothly at 60 fps from about 4 Hz data. The circuit outline comes from `circuits.outline` (f1-circuits).
 - **Map position source** (one interface, `PositionSource`, with two implementations):
   - **Replay:** real OpenF1 x/y, projected onto the outline through `openf1_transform`.
-  - **Live: estimated.** GPS isn't free live, so each car's distance along the lap is estimated from free timing data: the leader's progress comes from sector and mini-sector crossings plus elapsed time × a reference lap pace, and each other car is placed `gap_to_leader` seconds behind the leader on the outline. The estimate is corrected at every sector crossing. The map shows an `EST. POSITIONS` tag. This estimator is a pure, well-tested function, and a good engineering story.
+  - **Live: estimated.** GPS isn't free live, so each car's distance along the lap is estimated from free timing data: its last sector crossing plus elapsed time at its usual pace, waiting at the next line until the feed reports it. A car without a known crossing is placed `gap_to_leader` behind the leader. The estimate is corrected at every sector crossing. The map shows an `EST. POSITIONS` tag. This estimator is a pure, well-tested function, and a good engineering story.
 - Live and replay share every presentational component. Only the data source differs.
 
 ### Favourites

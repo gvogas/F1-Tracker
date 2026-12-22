@@ -22,6 +22,13 @@
       "when": 1797911877199,
       "tag": "0002_timing_quali_telemetry_gaps",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797913874452,
+      "tag": "0003_live_batches",
+      "breakpoints": true
     }
   ]
 }

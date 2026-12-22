@@ -8,6 +8,7 @@ import {
   handleStandings,
 } from "./handlers.js";
 import { failStaleRuns } from "./jobs/runJob.js";
+import { startLive } from "./live/supervisor.js";
 import { CALENDAR_CRON, FORECASTS_CRON, ensureQueues, queueName } from "./schedule.js";
 import { createClients } from "./upstream/clients.js";
 
@@ -37,9 +38,10 @@ try {
   await boss.schedule(queueName("sync:calendar"), CALENDAR_CRON, null, { tz: "UTC" });
   await boss.schedule(queueName("sync:forecasts"), FORECASTS_CRON, null, { tz: "UTC" });
 
+  const live = await startLive({ db, sql: client.sql, feedUrl: env.F1_LIVE_URL });
+
   const shutdown = (): void => {
-    void boss
-      .stop()
+    void Promise.all([live.stop(), boss.stop()])
       .then(() => client.close())
       .finally(() => process.exit(0));
   };
