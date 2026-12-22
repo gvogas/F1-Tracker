@@ -43,7 +43,7 @@ pnpm --filter @slipstream/worker backfill --from 2024 --to 2024
 
 `tsx` does not load `.env`, so `migrate` and `backfill` need `DATABASE_URL` exported in your shell (the local Docker URL is shown above).
 
-Expect roughly 1–2 hours per season because of upstream rate limits (OpenF1 defaults to 20 requests/minute). Re-runs skip work that already succeeded; pass `--force` to redo it.
+Expect roughly 1–2 hours per season because of upstream rate limits (OpenF1 defaults to 20 requests/minute). Re-runs skip work that already succeeded; pass `--force` to redo it. A session OpenF1 has no drivers or laps for is counted as `incomplete` and is tried again on the next run.
 
 Do not run the worker and a backfill at the same time: each process has its own rate limiter, so the effective request rate doubles and upstreams answer HTTP 429.
 

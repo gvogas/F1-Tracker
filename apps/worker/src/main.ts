@@ -7,6 +7,7 @@ import {
   handleSessionLight,
   handleStandings,
 } from "./handlers.js";
+import { failStaleRuns } from "./jobs/runJob.js";
 import { CALENDAR_CRON, FORECASTS_CRON, ensureQueues, queueName } from "./schedule.js";
 import { createClients } from "./upstream/clients.js";
 
@@ -14,6 +15,7 @@ try {
   const env = loadWorkerEnv(process.env);
   const client = createDb(env.DATABASE_URL);
   const { db } = client;
+  await failStaleRuns(db);
   const boss = await startBoss(env.DATABASE_URL);
 
   const deps = { db, sender: boss, ...createClients(env) };

@@ -9,6 +9,7 @@ export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 export type DriverRow = typeof drivers.$inferInsert;
 export type TeamRow = typeof teams.$inferInsert;
 
+/** A null or absent headshot never clobbers a stored one. */
 export async function upsertDrivers(tx: Tx, rows: DriverRow[]): Promise<void> {
   if (rows.length === 0) return;
   await tx
@@ -21,6 +22,7 @@ export async function upsertDrivers(tx: Tx, rows: DriverRow[]): Promise<void> {
         firstName: sql`excluded.first_name`,
         lastName: sql`excluded.last_name`,
         nationality: sql`excluded.nationality`,
+        headshotUrl: sql`coalesce(excluded.headshot_url, ${drivers.headshotUrl})`,
       },
     });
 }

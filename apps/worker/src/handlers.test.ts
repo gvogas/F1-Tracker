@@ -6,7 +6,12 @@ import { PgBoss } from "pg-boss";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { schema } from "@slipstream/db";
 import { startTestDb } from "@slipstream/db/testing";
-import { handleForecasts, handleSessionLight, handleStandings } from "./handlers.js";
+import {
+  handleCalendar,
+  handleForecasts,
+  handleSessionLight,
+  handleStandings,
+} from "./handlers.js";
 import { ensureQueues, type JobSender } from "./schedule.js";
 import { createUpstreamClient } from "./upstream/client.js";
 
@@ -110,6 +115,39 @@ describe("handlers", () => {
     expect(created).toHaveLength(1);
     expect(created[0]?.singleton_key).toBe("sync:session-light:2");
     expect(new Date(created[0]!.start_after).getTime()).toBe(t + 3_600_000 + 30 * 60_000);
+  });
+
+  it("scheduled session-light throws while OpenF1 has nothing for the session", async () => {
+    await seedWeekend(new Date("2024-03-09T15:00:00Z"), new Date("2024-03-09T17:00:00Z"));
+    server.use(
+      http.get(/api\.openf1\.org/, () => new HttpResponse(null, { status: 404 })),
+      http.get(`${JOL}/2024/drivers.json`, () => HttpResponse.json(fx("drivers-2024"))),
+      http.get(`${JOL}/2024/constructors.json`, () => HttpResponse.json(fx("constructors-2024"))),
+      http.get(`${JOL}/2024/2/results.json`, () => HttpResponse.json(fx("results-2024-r2"))),
+    );
+    await expect(handleSessionLight(deps(), [{ data: { sessionKey: 2 } }])).rejects.toThrow(
+      /no drivers or laps/,
+    );
+    const runs = await testDb.db.select().from(ingestionRuns);
+    expect(runs.map((r) => r.status)).toEqual(["incomplete"]);
+  });
+
+  it("calendar also syncs next season from November, and survives it failing", async () => {
+    const years: string[] = [];
+    server.use(
+      http.get(/api\.openf1\.org/, () => new HttpResponse(null, { status: 404 })),
+      http.get(`${JOL}/:file`, ({ params }) => {
+        const file = String(params.file);
+        years.push(file);
+        return file === "2027.json"
+          ? new HttpResponse(null, { status: 404 })
+          : HttpResponse.json({ MRData: { RaceTable: { Races: [] } } });
+      }),
+    );
+    await handleCalendar(deps(), new Date("2026-10-31T04:00:00Z"));
+    expect(years).toEqual(["2026.json"]);
+    await handleCalendar(deps(), new Date("2026-11-01T04:00:00Z"));
+    expect(years).toEqual(["2026.json", "2026.json", "2027.json"]);
   });
 
   it("scheduled standings throws while Jolpica has not published the round", async () => {

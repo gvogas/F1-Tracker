@@ -2,7 +2,7 @@ import { pathToFileURL } from "node:url";
 import { and, asc, desc, eq, lt, sql } from "drizzle-orm";
 import { createDb, schema, type Db } from "@slipstream/db";
 import { loadWorkerEnv } from "./env.js";
-import { isDeferred } from "./jobs/runJob.js";
+import { failStaleRuns, isDeferred, isIncomplete } from "./jobs/runJob.js";
 import { syncCalendar } from "./jobs/syncCalendar.js";
 import { syncSessionLight } from "./jobs/syncSessionLight.js";
 import { syncStandings } from "./jobs/syncStandings.js";
@@ -91,9 +91,10 @@ async function main(): Promise<void> {
   const jolpica = memoizeClient(rawJolpica);
   const deps = { db, openf1, jolpica };
 
-  const tally = { done: 0, skipped: 0, deferred: 0, failed: 0 };
+  const tally = { done: 0, skipped: 0, deferred: 0, incomplete: 0, failed: 0 };
   const record = (result: unknown): void => {
     if (isDeferred(result)) tally.deferred++;
+    else if (isIncomplete(result)) tally.incomplete++;
     else tally.done++;
   };
   const step = async (
@@ -117,6 +118,7 @@ async function main(): Promise<void> {
   };
 
   try {
+    await failStaleRuns(db);
     for (let season = args.from; season <= args.to; season++) {
       console.log(`== season ${season}`);
       try {
@@ -154,7 +156,7 @@ async function main(): Promise<void> {
     await client.close();
   }
   console.log(
-    `backfill finished: ${tally.done} done, ${tally.skipped} skipped, ${tally.deferred} deferred, ${tally.failed} failed`,
+    `backfill finished: ${tally.done} done, ${tally.skipped} skipped, ${tally.deferred} deferred, ${tally.incomplete} incomplete, ${tally.failed} failed`,
   );
   if (tally.failed > 0) process.exit(1);
 }

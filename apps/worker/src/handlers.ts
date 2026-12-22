@@ -13,7 +13,7 @@ import {
 } from "./schedule.js";
 import type { UpstreamClient } from "./upstream/client.js";
 import { memoizeClient } from "./upstream/memo.js";
-import { consoleLogger, type Logger } from "./jobs/runJob.js";
+import { consoleLogger, isIncomplete, type Logger } from "./jobs/runJob.js";
 
 export interface HandlerDeps {
   db: Db;
@@ -31,6 +31,17 @@ export async function handleCalendar(deps: HandlerDeps, now = new Date()): Promi
     now.getUTCFullYear(),
   );
   if (await requeueDeferred(sender, "sync:calendar", {}, "sync:calendar", result)) return;
+  // From November, also pick up next season's calendar as it is published.
+  if (now.getUTCMonth() >= 10) {
+    const next = now.getUTCFullYear() + 1;
+    try {
+      await syncCalendar({ db, openf1, jolpica, ...(log ? { log } : {}) }, next);
+    } catch (err) {
+      (log ?? consoleLogger).error(`sync:calendar failed for next season ${next}`, {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
   await enqueuePostSessionJobs(db, sender, now);
 }
 
@@ -41,6 +52,7 @@ export async function handleSessionLight(
   const { db, sender, openf1, log } = deps;
   // Fresh memo per batch: no staleness across jobs, still dedupes season/round reads within one.
   const jolpica = memoizeClient(deps.jolpica);
+  const incomplete: string[] = [];
   for (const job of jobs) {
     const { sessionKey } = job.data;
     const result = await syncSessionLight(
@@ -54,7 +66,10 @@ export async function handleSessionLight(
       `sync:session-light:${sessionKey}`,
       result,
     );
+    if (isIncomplete(result)) incomplete.push(result.incomplete);
   }
+  // Throw so pg-boss retries with backoff; the data written so far stays.
+  if (incomplete.length > 0) throw new Error(incomplete.join("; "));
 }
 
 export async function handleStandings(

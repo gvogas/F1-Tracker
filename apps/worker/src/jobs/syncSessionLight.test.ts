@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { http, HttpResponse, type JsonBodyType } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -38,14 +38,29 @@ const fx = (name: string) => fixture(`openf1/${name}-9472.json`) as Array<Record
 const lapFx = fx("laps");
 const emptyRaces = { MRData: { RaceTable: { Races: [] } } };
 
+// Not recorded: hand-written in OpenF1's /position shape.
+const positionRows = [
+  [1, "2024-03-02T14:03:36.000000+00:00", 1],
+  [11, "2024-03-02T14:03:36.000000+00:00", 5],
+  [11, "2024-03-02T23:00:00.000000+00:00", 3],
+].map(([driver_number, date, position]) => ({
+  meeting_key: 1229,
+  session_key: 9472,
+  driver_number,
+  date,
+  position,
+}));
+const sampleCount = fx("intervals").length + positionRows.length;
+
 type Body = JsonBodyType;
 const openf1Routes = (over: Record<string, Body | Response> = {}) =>
-  ["drivers", "laps", "stints", "pit", "intervals", "race_control", "weather"].map((ep) =>
-    http.get(`${OF1}/${ep}`, () => {
-      openf1Hits++;
-      const body = over[ep] ?? fx(ep);
-      return body instanceof Response ? body : HttpResponse.json(body);
-    }),
+  ["drivers", "laps", "stints", "pit", "intervals", "position", "race_control", "weather"].map(
+    (ep) =>
+      http.get(`${OF1}/${ep}`, () => {
+        openf1Hits++;
+        const body = over[ep] ?? (ep === "position" ? positionRows : fx(ep));
+        return body instanceof Response ? body : HttpResponse.json(body);
+      }),
   );
 const jolpicaRoutes = () => [
   http.get(`${JOL}/2024/drivers.json`, () =>
@@ -91,7 +106,7 @@ describe("syncSessionLight", () => {
   });
   afterEach(() => server.resetHandlers());
 
-  async function seed(round: number | null, kind: "race" | "sprint" | "practice") {
+  async function seed(round: number | null, kind: "race" | "sprint" | "practice" | "qualifying") {
     await testDb.db.delete(sessions);
     await testDb.db.delete(meetings);
     await testDb.db.insert(meetings).values({
@@ -133,7 +148,7 @@ describe("syncSessionLight", () => {
       laps: resolvedLaps.length,
       stints: fx("stints").length,
       pits: 4,
-      samples: fx("intervals").length,
+      samples: sampleCount,
       raceControl: fx("race_control").length,
       weather: fx("weather").length,
       results: 20,
@@ -142,7 +157,7 @@ describe("syncSessionLight", () => {
       laps: r && "laps" in r ? r.laps : -1,
       stints: fx("stints").length,
       pits: 4,
-      samples: fx("intervals").length,
+      samples: sampleCount,
       raceControl: fx("race_control").length,
       weather: fx("weather").length,
       results: 20,
@@ -157,6 +172,7 @@ describe("syncSessionLight", () => {
     expect(ver).toMatchObject({ driverId: "max_verstappen", teamId: "red_bull" });
     const [d] = await testDb.db.select().from(drivers).where(eq(drivers.id, "max_verstappen"));
     expect(d).toMatchObject({ code: "VER", firstName: "Max", lastName: "Verstappen" });
+    expect(d?.headshotUrl).toBe(fx("drivers").find((x) => x.driver_number === 1)?.headshot_url);
     const [t] = await testDb.db.select().from(teams).where(eq(teams.id, "red_bull"));
     expect(t?.colour).toBe("#3671c6");
   });
@@ -192,10 +208,62 @@ describe("syncSessionLight", () => {
     expect(await count()).toEqual(before);
   });
 
+  it("stores positions, carried onto every later interval sample", async () => {
+    await run();
+    const rows = await testDb.db
+      .select()
+      .from(timingSamples)
+      .where(eq(timingSamples.driverId, "perez"))
+      .orderBy(asc(timingSamples.at));
+    expect(rows[0]).toMatchObject({ position: 5, gapToLeaderMs: null });
+    expect(rows.slice(1, -1).every((r) => r.position === 5)).toBe(true);
+    expect(rows.at(-1)).toMatchObject({ position: 3, gapToLeaderMs: rows.at(-2)?.gapToLeaderMs });
+  });
+
+  it.each(["intervals", "position"])(
+    "keeps stored samples when a re-run gets no %s",
+    async (endpoint) => {
+      await run();
+      const before = await testDb.db.select().from(timingSamples);
+      server.use(...openf1Routes({ [endpoint]: [] }));
+      expect(await run()).toMatchObject({ samples: 0 });
+      expect(await testDb.db.select().from(timingSamples)).toEqual(before);
+    },
+  );
+
+  it("keeps a stored headshot when OpenF1 stops sending one", async () => {
+    await run();
+    const drv = fx("drivers").map((d) => ({ ...d, headshot_url: null }));
+    server.use(...openf1Routes({ drivers: drv as Body }));
+    await run();
+    const [d] = await testDb.db.select().from(drivers).where(eq(drivers.id, "max_verstappen"));
+    expect(d?.headshotUrl).toMatch(/^https:/);
+  });
+
+  it.each(["drivers", "laps"])("reports incomplete when OpenF1 has no %s yet", async (endpoint) => {
+    server.use(...openf1Routes({ [endpoint]: [] }));
+    const r = await run();
+    expect(r).toMatchObject({ incomplete: expect.stringContaining(endpoint) as string });
+    const [row] = await testDb.db.select().from(ingestionRuns);
+    expect(row).toMatchObject({ status: "incomplete" });
+    expect(row?.error).toContain(endpoint);
+  });
+
+  it("stores position samples when there are no intervals (practice, qualifying)", async () => {
+    server.use(
+      ...openf1Routes({
+        intervals: new Response(null, { status: 404 }),
+      }),
+    );
+    expect(await run()).toMatchObject({ samples: positionRows.length });
+    expect((await count()).samples).toBe(positionRows.length);
+  });
+
   it("treats an OpenF1 404 (no rows) as empty: samples untouched, other tables written", async () => {
     server.use(
       ...openf1Routes({
         intervals: new Response(null, { status: 404 }),
+        position: new Response(null, { status: 404 }),
       }),
     );
     const r = await run();
@@ -340,7 +408,33 @@ describe("syncSessionLight", () => {
     expect(await run()).toMatchObject({ results: 20 });
   });
 
-  it("does not fetch results for non-race sessions", async () => {
+  it("fetches qualifying results with segment times", async () => {
+    await seed(1, "qualifying");
+    const race = (
+      fixture("jolpica/results-2024-r1.json") as {
+        MRData: { RaceTable: { Races: Array<{ Results: Array<Record<string, unknown>> }> } };
+      }
+    ).MRData.RaceTable.Races[0]!;
+    const { Results, ...rest } = race;
+    const QualifyingResults = Results.map(({ number, position, Driver, Constructor }, i) => ({
+      number,
+      position,
+      Driver,
+      Constructor,
+      Q1: "1:30.031",
+      ...(i < 10 ? { Q2: "1:29.374" } : {}),
+    }));
+    const body = {
+      MRData: { RaceTable: { Races: [{ ...rest, QualifyingResults }] } },
+    } as unknown as Body;
+    server.use(http.get(`${JOL}/2024/1/qualifying.json`, () => HttpResponse.json(body)));
+    expect(await run()).toMatchObject({ results: 20 });
+    const [pole] = await testDb.db.select().from(results).where(eq(results.position, 1));
+    expect(pole).toMatchObject({ q1Ms: 90_031, q2Ms: 89_374, q3Ms: null, timeMs: 89_374 });
+    expect(pole?.points).toBeNull();
+  });
+
+  it("does not fetch results for practice sessions", async () => {
     await seed(1, "practice");
     expect(await run()).toMatchObject({ results: 0 });
   });
