@@ -2,6 +2,7 @@ import { createDb } from "@slipstream/db";
 import { afterAll, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
 import { loadEnv } from "./env.js";
+import { createHub } from "./liveHub.js";
 
 const env = loadEnv({
   DATABASE_URL: "postgres://u:p@localhost:5432/db",
@@ -11,11 +12,12 @@ const env = loadEnv({
 // postgres.js connects lazily, so nothing here needs a database.
 const client = createDb(env.DATABASE_URL);
 const { db } = client;
+const live = createHub();
 afterAll(() => client.close());
 
 describe("GET /healthz", () => {
   it("returns ok with version", async () => {
-    const app = buildApp({ env, db });
+    const app = buildApp({ env, db, live });
     const res = await app.inject({ url: "/healthz" });
     expect(res.statusCode).toBe(200);
     const body = res.json<{ status: string; version: string }>();
@@ -25,7 +27,7 @@ describe("GET /healthz", () => {
   });
 
   it("restricts CORS to WEB_ORIGIN", async () => {
-    const app = buildApp({ env, db });
+    const app = buildApp({ env, db, live });
     const res = await app.inject({
       url: "/healthz",
       headers: { origin: "http://localhost:5173" },
@@ -39,7 +41,7 @@ describe("GET /healthz", () => {
 
 describe("app", () => {
   it("documents every route at /docs/json", async () => {
-    const app = buildApp({ env, db });
+    const app = buildApp({ env, db, live });
     const res = await app.inject({ url: "/docs/json" });
     expect(res.statusCode).toBe(200);
     expect(Object.keys(res.json<{ paths: object }>().paths).sort()).toEqual([
@@ -47,6 +49,8 @@ describe("app", () => {
       "/api/drivers/{driverId}",
       "/api/drivers/{driverId}/seasons/{season}",
       "/api/home",
+      "/api/live/snapshot",
+      "/api/live/stream",
       "/api/sessions/{sessionKey}",
       "/api/sessions/{sessionKey}/laps",
       "/api/sessions/{sessionKey}/pit-stops",
@@ -64,7 +68,7 @@ describe("app", () => {
 
   it("hides internal errors behind a generic 500", async () => {
     const broken = {} as typeof db;
-    const app = buildApp({ env, db: broken });
+    const app = buildApp({ env, db: broken, live });
     const res = await app.inject({ url: "/api/standings/2024/drivers" });
     expect(res.statusCode).toBe(500);
     expect(res.json()).toEqual({
@@ -76,7 +80,7 @@ describe("app", () => {
   });
 
   it("rate limits the API but not /healthz", async () => {
-    const app = buildApp({ env: { ...env, RATE_LIMIT_PER_MINUTE: 1 }, db });
+    const app = buildApp({ env: { ...env, RATE_LIMIT_PER_MINUTE: 1 }, db, live });
     const url = "/api/calendar/1999"; // rejected by validation, so no query runs
     expect((await app.inject({ url })).statusCode).toBe(400);
     const limited = await app.inject({ url });

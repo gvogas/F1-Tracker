@@ -79,6 +79,8 @@ export default tseslint.config(
     plugins: { "import-x": importX },
     rules: {
       "@typescript-eslint/consistent-type-imports": "error",
+      // Destructuring to leave a key out of the rest is deliberate.
+      "@typescript-eslint/no-unused-vars": ["error", { ignoreRestSiblings: true }],
       "no-restricted-imports": ["error", { patterns: appPackagePatterns }],
       "import-x/no-restricted-paths": ["error", { basePath: REPO_ROOT, zones }],
     },

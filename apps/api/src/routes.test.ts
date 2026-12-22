@@ -17,6 +17,7 @@ import type {
 } from "@slipstream/shared";
 import { buildApp } from "./app.js";
 import { loadEnv } from "./env.js";
+import { createHub } from "./liveHub.js";
 
 /*
  * A small 2024 season, seen from 16 March 2024:
@@ -52,7 +53,7 @@ describe("REST routes", () => {
     testDb = await startTestDb();
     await seed();
     const env = loadEnv({ DATABASE_URL: testDb.url, LOG_LEVEL: "silent" });
-    app = buildApp({ env, db: testDb.db, now: () => now });
+    app = buildApp({ env, db: testDb.db, live: createHub(), now: () => now });
   });
   afterAll(async () => {
     await app?.close();

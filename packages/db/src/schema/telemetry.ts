@@ -37,7 +37,7 @@ export const carChunks = pgTable(
   "car_chunks",
   {
     ...keyCols(),
-    // Sample offsets in ms, as in location_chunks: car_data is not evenly spaced.
+    // ms since the previous sample, as in location_chunks: car_data is not evenly spaced.
     dt: int2Array("dt").notNull(),
     speed: int2Array("speed").notNull(),
     throttle: int2Array("throttle").notNull(),
