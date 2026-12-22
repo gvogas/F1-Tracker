@@ -19,6 +19,7 @@ describe("loadEnv", () => {
   it("applies defaults", () => {
     const env = loadEnv({ DATABASE_URL: "postgres://u:p@localhost:5432/db" });
     expect(env.PORT).toBe(3000);
+    expect(env.RATE_LIMIT_PER_MINUTE).toBe(300);
     expect(env.WEB_ORIGIN).toBe("http://localhost:5173");
     expect(env.LOG_LEVEL).toBe("info");
   });

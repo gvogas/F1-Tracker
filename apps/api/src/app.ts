@@ -1,23 +1,35 @@
 import { createRequire } from "node:module";
 import cors from "@fastify/cors";
+import etag from "@fastify/etag";
+import rateLimit from "@fastify/rate-limit";
+import swagger from "@fastify/swagger";
+import swaggerUi from "@fastify/swagger-ui";
 import type { Db } from "@slipstream/db";
-import Fastify, { type FastifyInstance } from "fastify";
+import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import {
+  jsonSchemaTransform,
   serializerCompiler,
   validatorCompiler,
   type ZodTypeProvider,
 } from "fastify-type-provider-zod";
 import { z } from "zod";
 import type { ApiEnv } from "./env.js";
+import type { RouteDeps } from "./http.js";
+import { calendarRoutes } from "./routes/calendar.js";
+import { driverRoutes } from "./routes/drivers.js";
+import { homeRoutes } from "./routes/home.js";
+import { sessionRoutes } from "./routes/sessions.js";
+import { standingsRoutes } from "./routes/standings.js";
 
 const { version } = createRequire(import.meta.url)("../package.json") as { version: string };
 
 export interface AppDeps {
   env: ApiEnv;
-  db?: Db;
+  db: Db;
+  now?: () => Date;
 }
 
-export function buildApp({ env }: AppDeps): FastifyInstance {
+export function buildApp({ env, db, now = () => new Date() }: AppDeps): FastifyInstance {
   const app = Fastify({
     logger: env.LOG_LEVEL === "silent" ? false : { level: env.LOG_LEVEL },
     genReqId: () => crypto.randomUUID(),
@@ -25,8 +37,28 @@ export function buildApp({ env }: AppDeps): FastifyInstance {
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
 
+  app.addHook("onRequest", (req, reply, done) => {
+    void reply.header("x-request-id", req.id);
+    done();
+  });
+
+  app.setErrorHandler((err: FastifyError, req, reply) => {
+    const statusCode = err.statusCode ?? 500;
+    if (statusCode >= 500) {
+      req.log.error({ err }, "request failed");
+      return reply
+        .code(500)
+        .send({ statusCode: 500, error: "Internal Server Error", message: "Something went wrong" });
+    }
+    const error = { 400: "Bad Request", 404: "Not Found", 429: "Too Many Requests" }[statusCode];
+    return reply
+      .code(statusCode)
+      .send({ statusCode, error: error ?? "Error", message: err.message });
+  });
+
   void app.register(cors, { origin: [env.WEB_ORIGIN] });
 
+  // Registered before the rate limiter, so health checks are never throttled.
   app.withTypeProvider<ZodTypeProvider>().get(
     "/healthz",
     {
@@ -36,6 +68,27 @@ export function buildApp({ env }: AppDeps): FastifyInstance {
     },
     () => ({ status: "ok" as const, version }),
   );
+
+  void app.register(rateLimit, { max: env.RATE_LIMIT_PER_MINUTE, timeWindow: "1 minute" });
+  void app.register(etag);
+  void app.register(swagger, {
+    openapi: {
+      info: {
+        title: "Slipstream API",
+        description: "F1 sessions, timing, results and standings since 2023. Unofficial.",
+        version,
+      },
+    },
+    transform: jsonSchemaTransform,
+  });
+  void app.register(swaggerUi, { routePrefix: "/docs" });
+
+  const deps: RouteDeps & { prefix: string } = { db, now, prefix: "/api" };
+  void app.register(calendarRoutes, deps);
+  void app.register(sessionRoutes, deps);
+  void app.register(standingsRoutes, deps);
+  void app.register(driverRoutes, deps);
+  void app.register(homeRoutes, deps);
 
   return app;
 }

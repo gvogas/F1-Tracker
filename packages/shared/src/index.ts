@@ -6,3 +6,5 @@ export * from "./upstream/openmeteo.js";
 export * from "./upstream/sessionKind.js";
 export * from "./geo/projectOutline.js";
 export * from "./liveWindow.js";
+export * from "./raceStatus.js";
+export * from "./api/dto.js";

@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { createDb } from "@slipstream/db";
+import { afterAll, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
 import { loadEnv } from "./env.js";
 
@@ -7,9 +8,14 @@ const env = loadEnv({
   LOG_LEVEL: "silent",
 });
 
+// postgres.js connects lazily, so nothing here needs a database.
+const client = createDb(env.DATABASE_URL);
+const { db } = client;
+afterAll(() => client.close());
+
 describe("GET /healthz", () => {
   it("returns ok with version", async () => {
-    const app = buildApp({ env });
+    const app = buildApp({ env, db });
     const res = await app.inject({ url: "/healthz" });
     expect(res.statusCode).toBe(200);
     const body = res.json<{ status: string; version: string }>();
@@ -19,7 +25,7 @@ describe("GET /healthz", () => {
   });
 
   it("restricts CORS to WEB_ORIGIN", async () => {
-    const app = buildApp({ env });
+    const app = buildApp({ env, db });
     const res = await app.inject({
       url: "/healthz",
       headers: { origin: "http://localhost:5173" },
@@ -27,6 +33,55 @@ describe("GET /healthz", () => {
     expect(res.headers["access-control-allow-origin"]).toBe("http://localhost:5173");
     const other = await app.inject({ url: "/healthz", headers: { origin: "http://evil.test" } });
     expect(other.headers["access-control-allow-origin"]).toBeUndefined();
+    await app.close();
+  });
+});
+
+describe("app", () => {
+  it("documents every route at /docs/json", async () => {
+    const app = buildApp({ env, db });
+    const res = await app.inject({ url: "/docs/json" });
+    expect(res.statusCode).toBe(200);
+    expect(Object.keys(res.json<{ paths: object }>().paths).sort()).toEqual([
+      "/api/calendar/{season}",
+      "/api/drivers/{driverId}",
+      "/api/drivers/{driverId}/seasons/{season}",
+      "/api/home",
+      "/api/sessions/{sessionKey}",
+      "/api/sessions/{sessionKey}/laps",
+      "/api/sessions/{sessionKey}/pit-stops",
+      "/api/sessions/{sessionKey}/race-control",
+      "/api/sessions/{sessionKey}/results",
+      "/api/sessions/{sessionKey}/stints",
+      "/api/sessions/{sessionKey}/timing",
+      "/api/sessions/{sessionKey}/weather",
+      "/api/standings/{season}/constructors",
+      "/api/standings/{season}/drivers",
+    ]);
+    await app.close();
+  });
+
+  it("hides internal errors behind a generic 500", async () => {
+    const broken = {} as typeof db;
+    const app = buildApp({ env, db: broken });
+    const res = await app.inject({ url: "/api/standings/2024/drivers" });
+    expect(res.statusCode).toBe(500);
+    expect(res.json()).toEqual({
+      statusCode: 500,
+      error: "Internal Server Error",
+      message: "Something went wrong",
+    });
+    await app.close();
+  });
+
+  it("rate limits the API but not /healthz", async () => {
+    const app = buildApp({ env: { ...env, RATE_LIMIT_PER_MINUTE: 1 }, db });
+    const url = "/api/calendar/1999"; // rejected by validation, so no query runs
+    expect((await app.inject({ url })).statusCode).toBe(400);
+    const limited = await app.inject({ url });
+    expect(limited.statusCode).toBe(429);
+    expect(limited.json()).toMatchObject({ statusCode: 429, error: "Too Many Requests" });
+    expect((await app.inject({ url: "/healthz" })).statusCode).toBe(200);
     await app.close();
   });
 });
