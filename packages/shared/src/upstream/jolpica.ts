@@ -92,6 +92,27 @@ export const JolpicaSprintResults = z
     })),
   );
 
+/** Q1–Q3 are absent for segments a driver did not take part in. */
+export const JolpicaQualifyingResult = z.looseObject({
+  number: z.string(),
+  position: z.string().optional(),
+  Driver: JolpicaDriverInfo,
+  Constructor: JolpicaConstructorInfo,
+  Q1: z.string().optional(),
+  Q2: z.string().optional(),
+  Q3: z.string().optional(),
+});
+
+export const JolpicaQualifying = z
+  .looseObject({
+    MRData: z.looseObject({
+      RaceTable: z.looseObject({
+        Races: z.array(JolpicaRace.extend({ QualifyingResults: z.array(JolpicaQualifyingResult) })),
+      }),
+    }),
+  })
+  .transform((v) => v.MRData.RaceTable.Races);
+
 const DriverStanding = z.looseObject({
   position: z.string().optional(),
   positionText: z.string(),

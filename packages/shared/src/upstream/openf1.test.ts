@@ -9,6 +9,7 @@ import {
   OpenF1Location,
   OpenF1Meeting,
   OpenF1Pit,
+  OpenF1Position,
   OpenF1RaceControl,
   OpenF1Session,
   OpenF1Stint,
@@ -46,6 +47,18 @@ describe("OpenF1 schemas", () => {
       return copy;
     });
     expect(OpenF1Lap.safeParse(broken).success).toBe(false);
+  });
+
+  it("parses position rows and rejects one without a driver number", () => {
+    const row = {
+      date: "2024-03-02T14:03:36.000000+00:00",
+      session_key: 9472,
+      meeting_key: 1229,
+      driver_number: 1,
+      position: 1,
+    };
+    expect(OpenF1Position.safeParse([row]).success).toBe(true);
+    expect(OpenF1Position.safeParse([{ ...row, driver_number: undefined }]).success).toBe(false);
   });
 
   it("allows unknown extra fields", () => {

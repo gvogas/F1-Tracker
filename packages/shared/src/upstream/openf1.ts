@@ -110,6 +110,16 @@ export const OpenF1IntervalRow = z.looseObject({
 });
 export const OpenF1Interval = z.array(OpenF1IntervalRow);
 
+/** One row per driver at the start of a session, then one per position change. */
+export const OpenF1PositionRow = z.looseObject({
+  meeting_key: num,
+  session_key: num,
+  driver_number: num,
+  date: z.string(),
+  position: numOrNull,
+});
+export const OpenF1Position = z.array(OpenF1PositionRow);
+
 export const OpenF1RaceControlRow = z.looseObject({
   meeting_key: num,
   session_key: num,

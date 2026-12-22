@@ -15,6 +15,14 @@ export function formatLapTime(ms: number): string {
   return `${minutes}:${pad(seconds, 2)}.${pad(total % 1000, 3)}`;
 }
 
+/** Parses `m:ss.mmm` or `ss.mmm` into milliseconds; null when the text is not a lap time. */
+export function parseLapTime(text: string): number | null {
+  const m = /^(?:(\d+):)?(\d{1,2})\.(\d{1,3})$/.exec(text.trim());
+  if (!m) return null;
+  const [, minutes = "0", seconds = "0", fraction = "0"] = m;
+  return Number(minutes) * 60_000 + Number(seconds) * 1000 + Number(fraction.padEnd(3, "0"));
+}
+
 function formatDelta(ms: number): string {
   const total = Math.round(Math.max(0, ms));
   return `+${Math.floor(total / 1000)}.${pad(total % 1000, 3)}`;

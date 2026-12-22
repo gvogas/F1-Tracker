@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { formatGap, formatInterval, formatLapTime } from "./index.js";
+import { formatGap, formatInterval, formatLapTime, parseLapTime } from "./index.js";
+
+describe("parseLapTime", () => {
+  it("parses m:ss.mmm and ss.mmm, and round-trips formatLapTime", () => {
+    expect(parseLapTime("1:29.374")).toBe(89_374);
+    expect(parseLapTime("59.999")).toBe(59_999);
+    expect(parseLapTime("1:29.3")).toBe(89_300);
+    expect(parseLapTime(formatLapTime(94_221))).toBe(94_221);
+  });
+  it("returns null for anything that is not a lap time", () => {
+    for (const text of ["", "DNF", "1:29", "+1.234"]) expect(parseLapTime(text)).toBeNull();
+  });
+});
 
 describe("formatLapTime", () => {
   it("formats m:ss.mmm", () => {
