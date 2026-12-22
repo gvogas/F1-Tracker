@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { schema, type Db } from "@slipstream/db";
+import { hydrateTelemetry } from "./jobs/hydrateTelemetry.js";
 import { syncCalendar } from "./jobs/syncCalendar.js";
 import { syncForecasts } from "./jobs/syncForecasts.js";
 import { syncSessionLight } from "./jobs/syncSessionLight.js";
@@ -92,6 +93,22 @@ export async function handleStandings(
     });
     // Results are final now: re-resolve every session of the weekend against the published round.
     await enqueueMeetingSessionLight(db, sender, sessionKey, now);
+  }
+}
+
+export async function handleTelemetry(
+  deps: HandlerDeps & { budgetMb: number },
+  jobs: Array<{ data: { sessionKey: number } }>,
+): Promise<void> {
+  const { db, sender, openf1, budgetMb, log } = deps;
+  for (const { data } of jobs) {
+    const { sessionKey } = data;
+    const result = await hydrateTelemetry(
+      { db, openf1, budgetMb, ...(log ? { log } : {}) },
+      sessionKey,
+    );
+    const key = `hydrate:telemetry:${sessionKey}`;
+    await requeueDeferred(sender, "hydrate:telemetry", { sessionKey }, key, result);
   }
 }
 

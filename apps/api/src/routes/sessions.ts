@@ -1,16 +1,20 @@
-import { and, asc, desc, eq, gte, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import type { FastifyReply } from "fastify";
 import type { FastifyPluginCallbackZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { schema } from "@slipstream/db";
+import { TELEMETRY_CHANNEL, schema } from "@slipstream/db";
 import {
+  CHUNK_MS,
   LapDto,
   PitStopDto,
   RaceControlDto,
   ResultDto,
   SessionDetailDto,
   StintDto,
+  TelemetryPendingDto,
+  TelemetryWindowDto,
   TimingWindowDto,
+  TrackTransformDto,
   WeatherSampleDto,
   type TimingSample,
 } from "@slipstream/shared";
@@ -26,9 +30,11 @@ import { toCircuit, toDriverRef, toMeetingSummary, toSessionSummary, toTeamRef }
 import { loadResults } from "../results.js";
 
 const {
+  carChunks,
   circuits,
   drivers,
   laps,
+  locationChunks,
   meetings,
   pitStops,
   raceControl,
@@ -40,17 +46,33 @@ const {
   weather,
 } = schema;
 
-export const MAX_TIMING_WINDOW_MS = 30 * 60_000;
+export const MAX_WINDOW_MS = 30 * 60_000;
+/** How long a failed hydration rests before another request may retry it. */
+const RETRY_FAILED_MS = 10 * 60_000;
+/** `last_accessed_at` only orders evictions, so it need not be exact. */
+const TOUCH_MS = 60_000;
 
-const TimingQuery = z
-  .object({ from: z.iso.datetime({ offset: true }), to: z.iso.datetime({ offset: true }) })
-  .refine(
-    ({ from, to }) => {
-      const span = Date.parse(to) - Date.parse(from);
-      return span > 0 && span <= MAX_TIMING_WINDOW_MS;
-    },
-    { path: ["to"], message: "must be after `from`, and at most 30 minutes later" },
-  );
+const window = <T extends z.ZodRawShape>(extra: T) =>
+  z
+    .object({
+      from: z.iso.datetime({ offset: true }),
+      to: z.iso.datetime({ offset: true }),
+      ...extra,
+    })
+    .refine(
+      (query) => {
+        const { from, to } = query as { from: string; to: string };
+        const span = Date.parse(to) - Date.parse(from);
+        return span > 0 && span <= MAX_WINDOW_MS;
+      },
+      { path: ["to"], message: "must be after `from`, and at most 30 minutes later" },
+    );
+const TimingQuery = window({});
+const TelemetryQuery = window({
+  kind: z.enum(["location", "car"]),
+  /** Comma-separated driver ids; everyone when left out. */
+  drivers: z.string().max(1_000).optional(),
+});
 
 const toSample = (r: typeof timingSamples.$inferSelect): TimingSample => ({
   at: r.at.toISOString(),
@@ -113,6 +135,7 @@ export const sessionRoutes: FastifyPluginCallbackZod<RouteDeps> = (app, { db, no
         .innerJoin(teams, eq(teams.id, sessionEntries.teamId))
         .where(eq(sessionEntries.sessionKey, sessionKey))
         .orderBy(asc(sessionEntries.driverNumber));
+      const transform = TrackTransformDto.safeParse(row.circuit?.openf1Transform);
       // telemetryStatus changes whenever someone replays a session, so never cache for long.
       cacheFor(reply, false);
       return {
@@ -120,6 +143,9 @@ export const sessionRoutes: FastifyPluginCallbackZod<RouteDeps> = (app, { db, no
         telemetryStatus: row.session.telemetryStatus,
         meeting: toMeetingSummary(row.meeting),
         circuit: toCircuit(row.circuit),
+        start: transform.success
+          ? { fraction: transform.data.startFraction, reversed: transform.data.reversed }
+          : null,
         entries: entries.map((e) => ({
           driverNumber: e.driverNumber,
           driver: toDriverRef(e.driver),
@@ -261,6 +287,100 @@ export const sessionRoutes: FastifyPluginCallbackZod<RouteDeps> = (app, { db, no
       ]);
       cacheFor(reply, settled && initial.length + samples.length > 0);
       return { initial: initial.map(toSample), samples: samples.map(toSample) };
+    },
+  );
+
+  /**
+   * Telemetry is fetched the first time someone replays a session. The request is a status on
+   * the session itself, which the worker picks up; the notification only saves it waiting.
+   */
+  app.get(
+    "/sessions/:sessionKey/telemetry",
+    {
+      schema: {
+        tags: ["sessions"],
+        summary: "Packed GPS or car data for a window of at most 30 minutes",
+        description:
+          "Answers 202 with a status until the telemetry is stored, and starts fetching it when needed. Chunks overlap the edges of the window, so neighbouring windows can share one.",
+        params: SessionParams,
+        querystring: TelemetryQuery,
+        response: { 200: TelemetryWindowDto, 202: TelemetryPendingDto, ...notFound },
+      },
+    },
+    async (req, reply) => {
+      const { sessionKey } = req.params;
+      const at = now();
+      const [row] = await db
+        .select({ session: sessions, transform: circuits.openf1Transform })
+        .from(sessions)
+        .innerJoin(meetings, eq(meetings.meetingKey, sessions.meetingKey))
+        .leftJoin(circuits, eq(circuits.id, meetings.circuitId))
+        .where(eq(sessions.sessionKey, sessionKey));
+      if (!row) throw new NotFoundError(`No session ${sessionKey}`);
+      const { telemetryStatus: status, lastAccessedAt, endsAt } = row.session;
+      const sinceAccess = lastAccessedAt ? at.getTime() - lastAccessedAt.getTime() : Infinity;
+
+      if (status !== "ready") {
+        void reply.header("cache-control", "no-store").code(202);
+        if (status === "queued" || status === "hydrating") return { status };
+        if (status === "failed" && sinceAccess < RETRY_FAILED_MS) return { status };
+        const [entry] = await db
+          .select({ driverId: sessionEntries.driverId })
+          .from(sessionEntries)
+          .where(eq(sessionEntries.sessionKey, sessionKey))
+          .limit(1);
+        if (endsAt > at || !entry) return { status: "unavailable" as const };
+        // Only one of several simultaneous requests changes the status, and it alone notifies.
+        const queued = await db
+          .update(sessions)
+          .set({ telemetryStatus: "queued", lastAccessedAt: at })
+          .where(and(eq(sessions.sessionKey, sessionKey), eq(sessions.telemetryStatus, status)))
+          .returning({ sessionKey: sessions.sessionKey });
+        if (queued.length > 0) {
+          await db.execute(sql`select pg_notify(${TELEMETRY_CHANNEL}, ${String(sessionKey)})`);
+        }
+        return { status: "queued" as const };
+      }
+
+      if (sinceAccess > TOUCH_MS) {
+        await db
+          .update(sessions)
+          .set({ lastAccessedAt: at })
+          .where(eq(sessions.sessionKey, sessionKey));
+      }
+      const from = new Date(Date.parse(req.query.from) - CHUNK_MS);
+      const to = new Date(req.query.to);
+      const ids = req.query.drivers?.split(",");
+      const load = <T extends typeof locationChunks | typeof carChunks>(table: T) =>
+        and(
+          eq(table.sessionKey, sessionKey),
+          gte(table.t0, from),
+          lt(table.t0, to),
+          ids ? inArray(table.driverId, ids) : undefined,
+        );
+      const wantsCar = req.query.kind === "car";
+      const location = wantsCar
+        ? []
+        : await db
+            .select()
+            .from(locationChunks)
+            .where(load(locationChunks))
+            .orderBy(asc(locationChunks.driverId), asc(locationChunks.t0));
+      const car = wantsCar
+        ? await db
+            .select()
+            .from(carChunks)
+            .where(load(carChunks))
+            .orderBy(asc(carChunks.driverId), asc(carChunks.t0))
+        : [];
+      const transform = TrackTransformDto.safeParse(row.transform);
+      cacheFor(reply, isSettled(endsAt, at) && location.length + car.length > 0);
+      return {
+        status: "ready" as const,
+        transform: transform.success ? transform.data : null,
+        location: location.map(({ t0, ...c }) => ({ ...c, t0: t0.toISOString() })),
+        car: car.map(({ t0, ...c }) => ({ ...c, t0: t0.toISOString() })),
+      };
     },
   );
   done();

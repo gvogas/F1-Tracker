@@ -57,6 +57,7 @@ describe("app", () => {
       "/api/sessions/{sessionKey}/race-control",
       "/api/sessions/{sessionKey}/results",
       "/api/sessions/{sessionKey}/stints",
+      "/api/sessions/{sessionKey}/telemetry",
       "/api/sessions/{sessionKey}/timing",
       "/api/sessions/{sessionKey}/weather",
       "/api/standings/{season}/constructors",

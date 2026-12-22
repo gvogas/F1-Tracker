@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import type { PgBoss } from "pg-boss";
 import { schema, type Db } from "@slipstream/db";
 import { isDeferred } from "./jobs/runJob.js";
@@ -45,6 +45,7 @@ export async function ensureQueues(boss: QueueAdmin): Promise<void> {
   await ensure("sync:forecasts", undefined, BASE_QUEUE_OPTIONS);
   await ensure("sync:session-light", "short", BASE_QUEUE_OPTIONS);
   await ensure("sync:standings", "short", STANDINGS_QUEUE_OPTIONS);
+  await ensure("hydrate:telemetry", "short", { ...BASE_QUEUE_OPTIONS, retryLimit: 3 });
 }
 
 export interface PlannedJob {
@@ -156,6 +157,22 @@ export async function requeueDeferred(
   if (!isDeferred(result)) return false;
   await sender.send(queueName(job), data, { startAfter: result.deferredUntil, singletonKey: key });
   return true;
+}
+
+/** Enqueues hydration for every session the API marked, or that a stopped worker left behind. */
+export async function enqueueTelemetry(db: Db, sender: JobSender, now: Date): Promise<number> {
+  const waiting = await db
+    .select({ sessionKey: sessions.sessionKey })
+    .from(sessions)
+    .where(inArray(sessions.telemetryStatus, ["queued", "hydrating"]));
+  for (const { sessionKey } of waiting) {
+    await sender.send(
+      queueName("hydrate:telemetry"),
+      { sessionKey },
+      { startAfter: now, singletonKey: `hydrate:telemetry:${sessionKey}` },
+    );
+  }
+  return waiting.length;
 }
 
 /** Enqueues sync:session-light (now) for every session of the meeting that owns `sessionKey`. */
