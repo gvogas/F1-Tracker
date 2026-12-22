@@ -94,7 +94,7 @@ describe("db-backed scheduling helpers", () => {
     }
   }
 
-  it("enqueues only future sessions with singleton keys and startAfter", async () => {
+  it("enqueues future and recently missed sessions with singleton keys and startAfter", async () => {
     await seedMeeting(1, now);
     const mk = (sessionKey: number, kind: "race" | "practice", endsAt: Date) => ({
       sessionKey,
@@ -107,10 +107,16 @@ describe("db-backed scheduling helpers", () => {
     await testDb.db
       .insert(schema.sessions)
       .values([
+        mk(8, "practice", new Date(now.getTime() - 80 * H)),
+        mk(9, "practice", new Date(now.getTime() - 5 * H)),
         mk(10, "practice", new Date(now.getTime() - H)),
         mk(11, "practice", new Date(now.getTime() + 2 * H)),
         mk(12, "race", new Date(now.getTime() + 26 * H)),
       ]);
+    await testDb.db.insert(schema.ingestionRuns).values([
+      { job: "sync:session-light", status: "succeeded", params: { sessionKey: 9 } },
+      { job: "sync:session-light", status: "incomplete", params: { sessionKey: 10 } },
+    ]);
     const sent: Array<{
       name: string;
       data: object;
@@ -123,8 +129,9 @@ describe("db-backed scheduling helpers", () => {
       },
     };
     const n = await enqueuePostSessionJobs(testDb.db, sender, now);
-    expect(n).toBe(3);
+    expect(n).toBe(4);
     expect(sent.map((s) => s.options.singletonKey).sort()).toEqual([
+      "sync:session-light:10",
       "sync:session-light:11",
       "sync:session-light:12",
       "sync:standings:12",
@@ -170,6 +177,7 @@ describe("ensureQueues", () => {
         expireInSeconds: 3600,
       });
     }
+    expect(await boss.getQueue("sync.session-light")).toMatchObject({ retryLimit: 14 });
     expect(await boss.getQueue("sync.standings")).toMatchObject({
       retryLimit: 12,
       retryDelay: 1800,

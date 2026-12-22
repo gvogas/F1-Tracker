@@ -113,6 +113,20 @@ describe("favourites", () => {
     expect(res.headers["access-control-allow-headers"]).toContain("authorization");
   });
 
+  it("counts failed sign-ins towards the rate limit", async () => {
+    const strict = buildApp({
+      env: { ...env, RATE_LIMIT_PER_MINUTE: 2 },
+      db: testDb.db,
+      live: createHub(),
+    });
+    const codes = [];
+    for (let i = 0; i < 4; i++) {
+      codes.push((await strict.inject({ url: "/api/me/favourites" })).statusCode);
+    }
+    expect(codes).toEqual([401, 401, 429, 429]);
+    await strict.close();
+  });
+
   it("answers 503 when accounts are not set up", async () => {
     const plain = buildApp({
       env: loadEnv({ DATABASE_URL: testDb.url, LOG_LEVEL: "silent", SUPABASE_URL: "" }),

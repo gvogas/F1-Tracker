@@ -101,7 +101,11 @@ describe("syncStandings", () => {
     await run();
     server.use(...routes(emptyLists, emptyLists));
     const r = await run();
-    expect(r).toEqual({ drivers: 0, constructors: 0 });
+    expect(r).toMatchObject({ drivers: 0, constructors: 0 });
+    expect((await testDb.db.select().from(ingestionRuns)).map((run) => run.status)).toEqual([
+      "succeeded",
+      "incomplete",
+    ]);
     expect(await testDb.db.select().from(driverStandings)).toHaveLength(nDrivers);
     expect(await testDb.db.select().from(constructorStandings)).toHaveLength(10);
   });

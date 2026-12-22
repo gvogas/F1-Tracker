@@ -30,7 +30,7 @@ export async function syncStandings(
   season: number,
   round: number,
   options: SyncStandingsOptions = {},
-): Promise<{ drivers: number; constructors: number }> {
+): Promise<{ drivers: number; constructors: number; incomplete?: string }> {
   const { db, jolpica, log = consoleLogger } = deps;
 
   return runJob(
@@ -107,7 +107,10 @@ export async function syncStandings(
       });
 
       ctx.addRows(driverRows.length + constructorRows.length);
-      return { drivers: driverRows.length, constructors: constructorRows.length };
+      const counts = { drivers: driverRows.length, constructors: constructorRows.length };
+      return counts.drivers === 0 || counts.constructors === 0
+        ? { ...counts, incomplete: `standings for ${season} round ${round} are not published yet` }
+        : counts;
     },
     { season, round },
     log,

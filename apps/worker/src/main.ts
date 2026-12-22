@@ -45,6 +45,8 @@ try {
 
   await boss.schedule(queueName("sync:calendar"), CALENDAR_CRON, null, { tz: "UTC" });
   await boss.schedule(queueName("sync:forecasts"), FORECASTS_CRON, null, { tz: "UTC" });
+  // Not only by the clock: a new deployment has no calendar, and one that was down missed jobs.
+  await boss.send(queueName("sync:calendar"), {}, { singletonSeconds: 3600 });
 
   await boss.work<{ sessionKey: number }>(queueName("hydrate:telemetry"), (jobs) =>
     handleTelemetry({ ...deps, budgetMb: env.TELEMETRY_BUDGET_MB }, jobs),

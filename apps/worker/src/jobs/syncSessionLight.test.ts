@@ -387,7 +387,42 @@ describe("syncSessionLight", () => {
     server.use(http.get(`${JOL}/2024/2/results.json`, () => HttpResponse.json(emptyRaces)));
     const r = await run();
     expect(r).toMatchObject({ results: 0 });
+    expect("incomplete" in r && r.incomplete).toMatch(/no results/);
     expect(await testDb.db.select().from(sessionEntries)).not.toHaveLength(0);
+  });
+
+  it("uses last season's field before the first race, with this season's teams", async () => {
+    const db = testDb.db;
+    // The same weekend a year later: Jolpica knows the calendar and the teams, but no results.
+    await seed(1, "practice");
+    await db.insert(meetings).values({
+      meetingKey: 1200,
+      season: 2023,
+      round: 1,
+      name: "Last season",
+      dateStart: new Date("2023-11-24T00:00:00Z"),
+    });
+    const ferrariFor11 = fx("drivers").map((d) =>
+      d.driver_number === 11 ? { ...d, team_name: "Ferrari", team_colour: "E80020" } : d,
+    );
+    server.use(
+      ...openf1Routes({ drivers: ferrariFor11 as Body }),
+      http.get(`${JOL}/2024/drivers.json`, () =>
+        HttpResponse.json({ MRData: { DriverTable: { Drivers: [] } } }),
+      ),
+      http.get(`${JOL}/2024/1/results.json`, () => HttpResponse.json(emptyRaces)),
+      http.get(`${JOL}/2023/1/results.json`, () =>
+        HttpResponse.json(fixture("jolpica/results-2024-r1.json")),
+      ),
+    );
+    const r = await run();
+    expect(r).toMatchObject({ unresolved: 0 });
+    expect((r as { laps: number }).laps).toBeGreaterThan(0);
+    const entries = await db.select().from(sessionEntries);
+    expect(entries.find((e) => e.driverNumber === 11)?.teamId).toBe("ferrari");
+    expect(entries.find((e) => e.driverNumber === 1)?.teamId).toBe("red_bull");
+    // The feed's colours cannot be trusted to a team while drivers may have moved.
+    expect((await db.select().from(teams)).every((t) => t.colour === null)).toBe(true);
   });
 
   it("fetches sprint results for sprint sessions", async () => {

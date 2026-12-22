@@ -28,6 +28,11 @@ export interface ResolveInput {
    * resolved in the same session under the same OpenF1 team_name.
    */
   seasonDrivers?: SeasonDriver[];
+  /**
+   * Set when `jolpica` may be out of date, such as last season's results: a driver whose
+   * OpenF1 team_name is exactly one of these teams drives for it now.
+   */
+  teams?: Array<{ id: string; name: string }>;
 }
 
 export interface ResolvedEntry {
@@ -96,6 +101,7 @@ export function resolveEntries(input: ResolveInput): ResolveOutput {
     }
   }
 
+  const teamNamed = new Map(input.teams?.map((t) => [t.name.toLowerCase(), t.id]));
   const resolved: ResolvedEntry[] = [];
   const pending: number[] = [];
   const unresolvedAt = new Map<number, UnresolvedEntry>();
@@ -105,7 +111,7 @@ export function resolveEntries(input: ResolveInput): ResolveOutput {
       resolved.push({
         driver_number: row.driver_number,
         driver_id: o.entry.driverId,
-        team_id: o.entry.constructorId,
+        team_id: teamNamed.get(row.team_name.toLowerCase()) ?? o.entry.constructorId,
       });
     } else {
       const reason = o?.kind === "ambiguous" ? "ambiguous" : "no_match";

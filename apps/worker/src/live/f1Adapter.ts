@@ -96,6 +96,9 @@ export function createF1Adapter(session: LiveState["session"], entries: LiveEntr
   /** What was last sent for each driver's tyres, to send changes only. */
   const fitted = new Map<string, string>();
 
+  /** Set by a chequered flag. In qualifying one ends each part, and green starts the next. */
+  let finished = false;
+
   const lineOf = (topic: string, car: string): Json => {
     const topicState = raw[topic];
     const lines = isObject(topicState) ? topicState["Lines"] : undefined;
@@ -109,15 +112,22 @@ export function createF1Adapter(session: LiveState["session"], entries: LiveEntr
     const position = number(change["Position"]);
     if (position !== null) patch.position = position;
 
-    // Races report gaps; practice and qualifying report the difference in best lap.
-    const gap = change["GapToLeader"] ?? change["TimeDiffToFastest"];
+    // Races report gaps; practice reports the difference in best lap, and so does qualifying,
+    // once for each part.
+    const part = number((raw["TimingData"] as Json)["SessionPart"]);
+    const stats = items(change["Stats"]).find(([i]) => i === (part ?? 1) - 1)?.[1];
+    const best = isObject(stats) ? stats : change;
+    const gap = change["GapToLeader"] ?? best["TimeDiffToFastest"];
     if (typeof gap === "string") {
       const { ms, laps } = parseFeedGap(gap);
       patch.gapToLeaderMs = ms;
       patch.gapToLeaderLaps = laps;
     }
     const ahead = change["IntervalToPositionAhead"];
-    const interval = isObject(ahead) ? ahead["Value"] : change["TimeDiffToPositionAhead"];
+    const interval = isObject(ahead)
+      ? ahead["Value"]
+      : // The feed spells it both ways.
+        (best["TimeDiffToPositionAhead"] ?? best["TimeDifftoPositionAhead"]);
     if (typeof interval === "string") {
       const { ms, laps } = parseFeedGap(interval);
       patch.intervalMs = ms;
@@ -209,9 +219,15 @@ export function createF1Adapter(session: LiveState["session"], entries: LiveEntr
               message: text(m["Message"]),
             },
           };
-          return flag === "CHEQUERED"
-            ? [message, { type: "track-status", status: "finished" }]
-            : [message];
+          if (flag === "CHEQUERED") {
+            finished = true;
+            return [message, { type: "track-status", status: "finished" }];
+          }
+          if (flag === "GREEN" && finished) {
+            finished = false;
+            return [message, { type: "track-status", status: "clear" }];
+          }
+          return [message];
         });
       case "TrackStatus": {
         const status = TRACK_STATUS[String(change["Status"])];
@@ -249,6 +265,7 @@ export function createF1Adapter(session: LiveState["session"], entries: LiveEntr
   return {
     start(topics, at) {
       fitted.clear();
+      finished = false;
       for (const topic of TOPICS) raw[topic] = topics[topic] ?? {};
       const state = newLiveState({
         mode: "live",

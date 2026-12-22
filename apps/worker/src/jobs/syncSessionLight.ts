@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, or } from "drizzle-orm";
+import { and, eq, isNotNull, max, or } from "drizzle-orm";
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 import { schema, type Db } from "@slipstream/db";
 import {
@@ -71,7 +71,7 @@ export interface SessionLightCounts {
 
 export type SyncSessionLightResult =
   | (SessionLightCounts & {
-      /** Set when OpenF1 has no drivers or laps for the session yet, so it must be synced again. */
+      /** Set when something is not published yet, so the session must be synced again. */
       incomplete?: string;
     })
   | { deferredUntil: Date };
@@ -139,14 +139,25 @@ export async function syncSessionLight(
         JolpicaConstructors,
       );
 
-      const fetchRaceResults = (r: number) =>
-        jolpica.get(`/${season}/${r}/results.json`, seasonQ, JolpicaResults);
+      const fetchRaceResults = (r: number, s = season) =>
+        jolpica.get(`/${s}/${r}/results.json`, seasonQ, JolpicaResults);
       // Resolver input: this round's results, else walk back to the latest non-empty round.
       let thisRound: ReturnType<typeof mapResults> | null = null;
       let resolverRaces: Awaited<ReturnType<typeof fetchRaceResults>> = [];
       for (let r = round; r >= 1 && resolverRaces.length === 0; r--) {
         resolverRaces = await fetchRaceResults(r);
         if (r === round) thisRound = mapResults(resolverRaces, sessionKey);
+      }
+      // Before the first race of a season, last season's field is the best there is.
+      const fromLastSeason = resolverRaces.length === 0;
+      if (fromLastSeason) {
+        const [last] = await db
+          .select({ round: max(meetings.round) })
+          .from(meetings)
+          .where(eq(meetings.season, season - 1));
+        for (let r = last?.round ?? 0; r >= 1 && resolverRaces.length === 0; r--) {
+          resolverRaces = await fetchRaceResults(r, season - 1);
+        }
       }
 
       let resultRows: Array<typeof results.$inferInsert> = [];
@@ -187,10 +198,16 @@ export async function syncSessionLight(
           familyName: d.familyName,
           permanentNumber: d.permanentNumber,
         })),
+        ...(fromLastSeason
+          ? { teams: jolTeams.map((t) => ({ id: t.constructorId, name: t.name })) }
+          : {}),
       });
       const byNumber = new Map(resolved.map((e) => [e.driver_number, e]));
       const driverIdOf = (n: number) => byNumber.get(n)?.driver_id;
-      const colours = teamColours(of1Drivers, (n) => byNumber.get(n)?.team_id);
+      // With last season's field, a driver may still be under their old team: no colours from that.
+      const colours = fromLastSeason
+        ? new Map<string, string>()
+        : teamColours(of1Drivers, (n) => byNumber.get(n)?.team_id);
 
       const lapsOut = mapLaps(lapRows, driverIdOf, sessionKey);
       const stintsOut = mapStints(stintRows, driverIdOf, sessionKey);
@@ -200,7 +217,15 @@ export async function syncSessionLight(
       const weatherOut = mapWeather(weatherRows, sessionKey);
 
       const headshotOf = headshots(of1Drivers, driverIdOf);
-      const driverValues = jolDrivers.map((d) => ({
+      // Entries refer to these, and Jolpica may not list them for the new season yet.
+      const old = fromLastSeason ? resolverRaces.flatMap((race) => race.Results) : [];
+      const driverInfo = new Map(
+        [...old.map((r) => r.Driver), ...jolDrivers].map((d) => [d.driverId, d]),
+      );
+      const teamInfo = new Map(
+        [...old.map((r) => r.Constructor), ...jolTeams].map((t) => [t.constructorId, t]),
+      );
+      const driverValues = [...driverInfo.values()].map((d) => ({
         id: d.driverId,
         code: d.code ?? null,
         firstName: d.givenName,
@@ -208,7 +233,7 @@ export async function syncSessionLight(
         nationality: d.nationality ?? null,
         headshotUrl: headshotOf.get(d.driverId) ?? null,
       }));
-      const teamValues = jolTeams.map((t) => ({
+      const teamValues = [...teamInfo.values()].map((t) => ({
         id: t.constructorId,
         name: t.name,
         colour: colours.get(t.constructorId) ?? null,
@@ -324,8 +349,13 @@ export async function syncSessionLight(
         ...(of1Drivers.length === 0 ? ["drivers"] : []),
         ...(lapRows.length === 0 ? ["laps"] : []),
       ];
-      if (missing.length > 0) {
-        const incomplete = `OpenF1 has no ${missing.join(" or ")} for session ${sessionKey} yet`;
+      const hasResults = kind === "race" || kind === "sprint" || kind === "qualifying";
+      const waiting = [
+        ...(missing.length > 0 ? [`OpenF1 has no ${missing.join(" or ")}`] : []),
+        ...(hasResults && resultRows.length === 0 ? ["Jolpica has no results"] : []),
+      ];
+      if (waiting.length > 0) {
+        const incomplete = `${waiting.join(" and ")} for session ${sessionKey} yet`;
         ctx.log.warn(`sync:session-light incomplete: ${incomplete}`);
         return { ...counts, incomplete };
       }

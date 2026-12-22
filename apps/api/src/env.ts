@@ -7,7 +7,11 @@ const optional = <T extends z.ZodType>(type: T) =>
 const schema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   DATABASE_URL: z.url(),
-  WEB_ORIGIN: z.url().default("http://localhost:5173"),
+  /** Reduced to what browsers send, so that a trailing slash does no harm. */
+  WEB_ORIGIN: z
+    .url()
+    .transform((url) => new URL(url).origin)
+    .default("http://localhost:5173"),
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(300),
   /** Turns accounts on. Tokens are checked against the project's public keys. */
   SUPABASE_URL: optional(z.url()),

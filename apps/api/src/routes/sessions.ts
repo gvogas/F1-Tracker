@@ -46,6 +46,8 @@ const {
   weather,
 } = schema;
 
+/** Well before any data, and well within what Postgres can store. */
+const EARLIEST = Date.UTC(2000, 0);
 export const MAX_WINDOW_MS = 30 * 60_000;
 /** How long a failed hydration rests before another request may retry it. */
 const RETRY_FAILED_MS = 10 * 60_000;
@@ -63,7 +65,7 @@ const window = <T extends z.ZodRawShape>(extra: T) =>
       (query) => {
         const { from, to } = query as { from: string; to: string };
         const span = Date.parse(to) - Date.parse(from);
-        return span > 0 && span <= MAX_WINDOW_MS;
+        return Date.parse(from) >= EARLIEST && span > 0 && span <= MAX_WINDOW_MS;
       },
       { path: ["to"], message: "must be after `from`, and at most 30 minutes later" },
     );
@@ -71,7 +73,11 @@ const TimingQuery = window({});
 const TelemetryQuery = window({
   kind: z.enum(["location", "car"]),
   /** Comma-separated driver ids; everyone when left out. */
-  drivers: z.string().max(1_000).optional(),
+  drivers: z
+    .string()
+    .max(1_000)
+    .regex(/^[\w,-]*$/)
+    .optional(),
 });
 
 const toSample = (r: typeof timingSamples.$inferSelect): TimingSample => ({

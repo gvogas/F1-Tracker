@@ -47,7 +47,9 @@ export async function startLive(deps: LiveDeps): Promise<{ stop(): Promise<void>
   const { db, sql, feedUrl, now = () => new Date(), checkMs = CHECK_MS } = deps;
   const log = deps.log ?? consoleLogger;
   const publisher = createPublisher({ db, sql }, log);
-  const hello = await sql.listen(LIVE_HELLO_CHANNEL, () => void publisher.announce());
+  const announce = () => void publisher.announce();
+  // Also on (re)connecting: an API that got back first asked while nobody was listening.
+  const hello = await sql.listen(LIVE_HELLO_CHANNEL, announce, announce);
 
   const stopping = new AbortController();
   let current: { target: Target; stop: AbortController; done: Promise<void> } | null = null;

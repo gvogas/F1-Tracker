@@ -54,8 +54,8 @@ export function createHub(): LiveHub & { accept(batch: LiveBatch): void } {
 
 /**
  * Feeds a hub from the worker's broadcast, on one database connection for any number of
- * clients. Every (re)connection asks the worker for the whole state, so nothing missed
- * meanwhile matters.
+ * clients. Every (re)connection, and every gap in the numbering, asks the worker for the whole
+ * state, so nothing missed meanwhile matters.
  */
 export async function followBroadcast(
   hub: ReturnType<typeof createHub>,
@@ -69,6 +69,14 @@ export async function followBroadcast(
     return row ? LiveBatchDto.parse(row.batch) : null;
   }
 
+  const hello = () => void sql.notify(LIVE_HELLO_CHANNEL, "").catch(onError);
+  const take = (batch: LiveBatch) => {
+    const { seq } = hub.snapshot();
+    const whole = batch.events.some((e) => e.type === "reset");
+    if (seq > 0 && batch.seq > seq + 1 && !whole) hello();
+    hub.accept(batch);
+  };
+
   // Stored batches take a query to read, so handle notifications strictly one at a time.
   let tail: Promise<void> = Promise.resolve();
   const subscription = await sql.listen(
@@ -77,11 +85,11 @@ export async function followBroadcast(
       tail = tail
         .then(() => read(payload))
         .then((batch) => {
-          if (batch) hub.accept(batch);
+          if (batch) take(batch);
         })
         .catch(onError);
     },
-    () => void sql.notify(LIVE_HELLO_CHANNEL, "").catch(onError),
+    hello,
   );
 
   return { stop: () => subscription.unlisten() };

@@ -326,11 +326,14 @@ export const HomeDto = z.object({
     .nullable(),
 });
 
+/** A Jolpica id such as `max_verstappen`, as accepted from clients. */
+export const EntityId = z.string().regex(/^[\w-]{1,100}$/);
+
 // ---- GET, PUT /api/me/favourites
 
 export const FavouritesDto = z.object({
-  driverId: z.string().max(100).nullable(),
-  teamId: z.string().max(100).nullable(),
+  driverId: EntityId.nullable(),
+  teamId: EntityId.nullable(),
 });
 
 export type ApiError = z.infer<typeof ApiErrorDto>;

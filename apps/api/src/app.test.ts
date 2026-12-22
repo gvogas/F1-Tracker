@@ -26,6 +26,23 @@ describe("GET /healthz", () => {
     await app.close();
   });
 
+  it("accepts WEB_ORIGIN with a trailing slash", () => {
+    const { WEB_ORIGIN } = loadEnv({ ...env, WEB_ORIGIN: "https://app.example.com/" } as never);
+    expect(WEB_ORIGIN).toBe("https://app.example.com");
+  });
+
+  it("answers 400 to input no database could match", async () => {
+    const app = buildApp({ env, db, live });
+    for (const url of [
+      "/api/drivers/%00",
+      "/api/sessions/1/timing?from=0000-01-01T00:00:00Z&to=0000-01-01T00:05:00Z",
+      "/api/sessions/1/telemetry?kind=car&drivers=%00&from=2024-01-01T00:00:00Z&to=2024-01-01T00:05:00Z",
+    ]) {
+      expect((await app.inject({ url })).statusCode, url).toBe(400);
+    }
+    await app.close();
+  });
+
   it("restricts CORS to WEB_ORIGIN", async () => {
     const app = buildApp({ env, db, live });
     const res = await app.inject({

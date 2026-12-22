@@ -25,26 +25,30 @@ const security = [{ bearer: [] }];
 export const meRoutes: FastifyPluginCallbackZod<MeRouteDeps> = (app, { db, verifyUser }, done) => {
   app.decorateRequest("userId", "");
 
-  app.addHook("onRequest", async function requireUser(req: FastifyRequest, reply: FastifyReply) {
-    void reply.header("cache-control", "private, no-store");
-    if (!verifyUser) {
-      return reply.code(503).send({
-        statusCode: 503,
-        error: "Service Unavailable",
-        message: "Accounts are not set up on this server",
-      });
-    }
-    const token = /^Bearer (\S+)$/i.exec(req.headers.authorization ?? "")?.[1];
-    const userId = token === undefined ? null : await verifyUser(token);
-    if (userId === null) {
-      return reply.code(401).header("www-authenticate", "Bearer").send({
-        statusCode: 401,
-        error: "Unauthorized",
-        message: "Sign in to continue",
-      });
-    }
-    req.userId = userId;
-  });
+  // Later than onRequest, where the rate limiter counts: failed sign-ins must count too.
+  app.addHook(
+    "preValidation",
+    async function requireUser(req: FastifyRequest, reply: FastifyReply) {
+      void reply.header("cache-control", "private, no-store");
+      if (!verifyUser) {
+        return reply.code(503).send({
+          statusCode: 503,
+          error: "Service Unavailable",
+          message: "Accounts are not set up on this server",
+        });
+      }
+      const token = /^Bearer (\S+)$/i.exec(req.headers.authorization ?? "")?.[1];
+      const userId = token === undefined ? null : await verifyUser(token);
+      if (userId === null) {
+        return reply.code(401).header("www-authenticate", "Bearer").send({
+          statusCode: 401,
+          error: "Unauthorized",
+          message: "Sign in to continue",
+        });
+      }
+      req.userId = userId;
+    },
+  );
 
   app.get(
     "/me/favourites",
