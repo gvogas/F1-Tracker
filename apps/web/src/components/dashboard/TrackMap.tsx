@@ -8,6 +8,7 @@ import { useEffect, useRef, type PointerEvent } from "react";
 import type { PositionSource } from "../../live/positions";
 import { focusOf, usePlayback } from "../../live/store";
 import type { TelemetryStatus } from "../../live/useTelemetry";
+import { favouritesStore, isFavourite } from "../../lib/favourites";
 import { labelClass } from "../ui";
 import { STATUS } from "./SessionBar";
 
@@ -140,8 +141,11 @@ export function TrackMap({
         return [{ id: d.driver.id, d, x, y }];
       });
       drawn.current = cars;
-      // The focused car last, so that it is on top; then the leader.
-      const rank = (c: (typeof cars)[number]) => (c.id === focus ? 2 : c.d.position === 1 ? 1 : 0);
+      // The focused car last, so that it is on top; then favourites and the leader.
+      const favourites = favouritesStore.getState();
+      const starred = (c: (typeof cars)[number]) => isFavourite(favourites, c.id, c.d.team?.id);
+      const rank = (c: (typeof cars)[number]) =>
+        c.id === focus ? 3 : starred(c) ? 2 : c.d.position === 1 ? 1 : 0;
       for (const car of cars.sort((a, b) => rank(a) - rank(b))) {
         const { d, x, y } = car;
         const focused = car.id === focus;
@@ -154,7 +158,7 @@ export function TrackMap({
         ctx.strokeStyle = focused ? text : dark;
         ctx.stroke();
         if (rank(car) > 0) {
-          const label = d.driver.code ?? d.driver.lastName;
+          const label = `${d.driver.code ?? d.driver.lastName}${starred(car) ? " ★" : ""}`;
           ctx.font = "700 11px 'JetBrains Mono', monospace";
           const w = ctx.measureText(label).width + 8;
           const left = x + 12 + w > width ? x - 12 - w : x + 12;

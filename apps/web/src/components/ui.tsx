@@ -40,7 +40,7 @@ export function Panel({
   children,
 }: {
   title: string;
-  note?: string;
+  note?: string | undefined;
   children: ReactNode;
 }) {
   return (

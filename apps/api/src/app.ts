@@ -13,13 +13,15 @@ import {
   type ZodTypeProvider,
 } from "fastify-type-provider-zod";
 import { z } from "zod";
+import { createVerifier } from "./auth.js";
 import type { ApiEnv } from "./env.js";
 import type { RouteDeps } from "./http.js";
+import type { LiveHub } from "./liveHub.js";
 import { calendarRoutes } from "./routes/calendar.js";
 import { driverRoutes } from "./routes/drivers.js";
-import type { LiveHub } from "./liveHub.js";
 import { homeRoutes } from "./routes/home.js";
 import { liveRoutes } from "./routes/live.js";
+import { meRoutes } from "./routes/me.js";
 import { sessionRoutes } from "./routes/sessions.js";
 import { standingsRoutes } from "./routes/standings.js";
 
@@ -35,6 +37,7 @@ export interface AppDeps {
 export function buildApp({ env, db, live, now = () => new Date() }: AppDeps): FastifyInstance {
   const app = Fastify({
     logger: env.LOG_LEVEL === "silent" ? false : { level: env.LOG_LEVEL },
+    trustProxy: (_address: string, hop: number) => hop < env.TRUST_PROXY_HOPS,
     genReqId: () => crypto.randomUUID(),
   });
   app.setValidatorCompiler(validatorCompiler);
@@ -59,7 +62,7 @@ export function buildApp({ env, db, live, now = () => new Date() }: AppDeps): Fa
       .send({ statusCode, error: error ?? "Error", message: err.message });
   });
 
-  void app.register(cors, { origin: [env.WEB_ORIGIN] });
+  void app.register(cors, { origin: [env.WEB_ORIGIN], methods: ["GET", "HEAD", "PUT"] });
 
   // Registered before the rate limiter, so health checks are never throttled.
   app.withTypeProvider<ZodTypeProvider>().get(
@@ -81,6 +84,7 @@ export function buildApp({ env, db, live, now = () => new Date() }: AppDeps): Fa
         description: "F1 sessions, timing, results and standings since 2023. Unofficial.",
         version,
       },
+      components: { securitySchemes: { bearer: { type: "http", scheme: "bearer" } } },
     },
     transform: jsonSchemaTransform,
   });
@@ -93,6 +97,7 @@ export function buildApp({ env, db, live, now = () => new Date() }: AppDeps): Fa
   void app.register(driverRoutes, deps);
   void app.register(homeRoutes, deps);
   void app.register(liveRoutes, { live, prefix: "/api" });
+  void app.register(meRoutes, { db, verifyUser: createVerifier(env), prefix: "/api" });
 
   return app;
 }

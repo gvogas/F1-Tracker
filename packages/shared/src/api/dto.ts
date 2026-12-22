@@ -326,6 +326,13 @@ export const HomeDto = z.object({
     .nullable(),
 });
 
+// ---- GET, PUT /api/me/favourites
+
+export const FavouritesDto = z.object({
+  driverId: z.string().max(100).nullable(),
+  teamId: z.string().max(100).nullable(),
+});
+
 export type ApiError = z.infer<typeof ApiErrorDto>;
 export type DriverRef = z.infer<typeof DriverRefDto>;
 export type TeamRef = z.infer<typeof TeamRefDto>;
@@ -349,3 +356,4 @@ export type SeasonRaces = z.infer<typeof SeasonRacesDto>;
 export type DriverProfile = z.infer<typeof DriverProfileDto>;
 export type DriverSeason = z.infer<typeof DriverSeasonDto>;
 export type Home = z.infer<typeof HomeDto>;
+export type Favourites = z.infer<typeof FavouritesDto>;

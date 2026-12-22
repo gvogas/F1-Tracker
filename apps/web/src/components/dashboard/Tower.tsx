@@ -10,6 +10,7 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { focusOf, isRace, useLive, usePlayback, type DashboardState } from "../../live/store";
+import { Favourite } from "../Favourite";
 import { TeamBar, labelClass, thClass } from "../ui";
 import { Tyre } from "./Tyre";
 
@@ -196,6 +197,7 @@ export function Tower() {
                       <span aria-hidden="true">{code ?? lastName.slice(0, 3).toUpperCase()}</span>
                       <span className="sr-only">{lastName}</span>
                     </button>
+                    <Favourite driverId={id} teamId={d.team?.id} />
                     {fastest && (
                       <span
                         className="border border-sector-purple px-1 text-[9px] font-bold text-sector-purple"

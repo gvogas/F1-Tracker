@@ -1,10 +1,20 @@
 import { z } from "zod";
 
+/** An empty value in .env means "not set". */
+const optional = <T extends z.ZodType>(type: T) =>
+  z.preprocess((v) => (v === "" ? undefined : v), type.optional());
+
 const schema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   DATABASE_URL: z.url(),
   WEB_ORIGIN: z.url().default("http://localhost:5173"),
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(300),
+  /** Turns accounts on. Tokens are checked against the project's public keys. */
+  SUPABASE_URL: optional(z.url()),
+  /** Only for projects that still sign tokens with the legacy shared secret. */
+  SUPABASE_JWT_SECRET: optional(z.string().min(16)),
+  /** Proxies in front of the API, so that rate limits count visitors and not the proxy. */
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
 });
 
