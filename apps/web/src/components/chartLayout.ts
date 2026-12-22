@@ -7,7 +7,8 @@ export interface Series {
   dashed: boolean;
   /** Coloured and labelled; the others are grey context. */
   emphasised: boolean;
-  history: Array<{ round: number; points: number }>;
+  /** Ordered by x. */
+  history: Array<{ x: number; y: number }>;
 }
 
 /** Evenly spaced ticks from 0 that cover `max`, at most six. */

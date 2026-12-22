@@ -146,7 +146,7 @@ export function liveReducer(
  * Tower order: running cars by position, then those without one by best lap, then
  * retirements in the order they hold.
  */
-export function towerOrder(state: LiveState): LiveDriver[] {
+export function towerOrder(state: Pick<LiveState, "drivers">): LiveDriver[] {
   const last = Number.MAX_SAFE_INTEGER;
   return Object.values(state.drivers).sort(
     (a, b) =>

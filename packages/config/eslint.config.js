@@ -2,10 +2,14 @@ import path from "node:path";
 import js from "@eslint/js";
 import { createTypeScriptImportResolver } from "eslint-import-resolver-typescript";
 import { importX } from "eslint-plugin-import-x";
+import reactHooks from "eslint-plugin-react-hooks";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
+/** The package being linted, e.g. "apps/web". ESLint runs, and resolves `files`, from there. */
+const PACKAGE = path.relative(REPO_ROOT, process.cwd()).split(path.sep).join("/");
+const inPackage = (name, config) => (PACKAGE === name ? [config] : []);
 
 const SCOPE = "@slipstream";
 const APPS = ["api", "worker", "web"];
@@ -85,21 +89,26 @@ export default tseslint.config(
       "import-x/no-restricted-paths": ["error", { basePath: REPO_ROOT, zones }],
     },
   },
-  {
-    // web src imports only @slipstream/shared (config is tooling-only, allowed in config files).
-    files: ["**/apps/web/src/**/*.{ts,tsx}"],
-    rules: { "no-restricted-imports": ["error", { patterns: banned("db", "config", "web-only") }] },
-  },
-  {
-    // shared imports no other internal package.
-    files: ["**/packages/shared/**/*.{ts,tsx}"],
+  // web src imports only @slipstream/shared (config is tooling-only, allowed in config files).
+  ...inPackage("apps/web", {
+    files: ["src/**/*.{ts,tsx}"],
+    plugins: { "react-hooks": reactHooks },
+    rules: {
+      "no-restricted-imports": ["error", { patterns: banned("db", "config", "web-only") }],
+      "react-hooks/rules-of-hooks": "error",
+      "react-hooks/exhaustive-deps": "error",
+    },
+  }),
+  // shared imports no other internal package.
+  ...inPackage("packages/shared", {
+    files: ["**/*.{ts,tsx}"],
     rules: { "no-restricted-imports": ["error", { patterns: banned("db", "config", "leaf") }] },
-  },
-  {
-    // db imports only shared.
-    files: ["**/packages/db/**/*.{ts,tsx}"],
+  }),
+  // db imports only shared.
+  ...inPackage("packages/db", {
+    files: ["**/*.{ts,tsx}"],
     rules: { "no-restricted-imports": ["error", { patterns: banned("config", "db-only") }] },
-  },
+  }),
   {
     // Plain JS/config files are not part of any TS project.
     files: ["**/*.{js,mjs,cjs}"],

@@ -194,7 +194,7 @@ PUT  /api/me/favourites            (auth)
 | Route | Content |
 |---|---|
 | `/` **Home** | "Battles to watch" cards (from mockup C), countdown to the next session with the race-weekend forecast (Open-Meteo), championship leaders, a "Live now" or "Watch the latest race" call to action |
-| `/live` **Live** | The variant A dashboard: header (session, LIVE or REPLAY badge, weather, lap counter), timing tower (INT/LEADER toggle, tyre, fastest lap, DRS highlight), canvas track map, focus-driver panel (in replay: speed, gear, throttle, brake, DRS; while live: last and best lap, sectors, tyre and stint, gap trend, because live car telemetry isn't free), race control feed and ticker. Optional panels from variant B: **tyre stints** and **gap to leader chart** |
+| `/live` **Live** | The variant A dashboard: header (session, LIVE or REPLAY badge, weather, lap counter), timing tower (INT/LEADER toggle, tyre, fastest lap, and a highlight for cars within a second of the one ahead: "DRS range" up to 2025), canvas track map, focus-driver panel (in replay: speed, gear, throttle, brake, DRS; while live: last and best lap, sectors, tyre and stint, gap trend, because live car telemetry isn't free), race control feed and ticker. Optional panels from variant B: **tyre stints** and **gap to leader chart** |
 | `/replay` | Session picker: season, then meeting, then session |
 | `/replay/:sessionKey` | The Live layout plus a playback bar: play/pause, 1/2/5/10/20×, a scrubber with lap markers and race control flags, jump to lap. Shows a hydration progress state while telemetry is fetched |
 | `/standings/:season?` | Driver and constructor tables, points progression chart, per-race results matrix |
@@ -204,7 +204,7 @@ PUT  /api/me/favourites            (auth)
 
 ### Live and replay client engine
 - `useLiveStream()` wraps `EventSource`, applies `liveReducer`, and writes to a Zustand store. It reconnects with backoff.
-- `PlaybackClock` (replay only) runs a session-time clock with speed and seek. Data loads in 5-minute windows ahead of the playhead, through TanStack Query, with prefetching.
+- `PlaybackClock` (replay only) runs a session-time clock with speed and seek. Data loads in 5-minute windows ahead of the playhead, through TanStack Query, with prefetching. `ReplayEngine` folds the same events as the live stream; playing forward is incremental and seeking rebuilds from the start.
 - **Track map:** Canvas 2D with interpolation in `requestAnimationFrame` between samples, so cars move smoothly at 60 fps from about 4 Hz data. The circuit outline comes from `circuits.outline` (f1-circuits).
 - **Map position source** (one interface, `PositionSource`, with two implementations):
   - **Replay:** real OpenF1 x/y, projected onto the outline through `openf1_transform`.

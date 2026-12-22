@@ -1,6 +1,8 @@
 @import "tailwindcss";
 
 @theme {
+  /* Above this the dashboard sits side by side; at 1024 px and below it stacks. */
+  --breakpoint-dash: 1025px;
   --color-red: #ff1801;
   --color-bg-0: #070b14;
   --color-bg-1: #0c1221;
@@ -37,4 +39,31 @@
 @utility tabular {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+/* The playback scrubber: only a thumb, over a track drawn with laps and flags. */
+@utility scrubber {
+  appearance: none;
+  background: transparent;
+  &::-webkit-slider-runnable-track {
+    height: 20px;
+    background: transparent;
+  }
+  &::-webkit-slider-thumb {
+    appearance: none;
+    width: 8px;
+    height: 20px;
+    background: var(--color-text);
+    border-radius: 0;
+  }
+  &::-moz-range-track {
+    background: transparent;
+  }
+  &::-moz-range-thumb {
+    width: 8px;
+    height: 20px;
+    background: var(--color-text);
+    border: 0;
+    border-radius: 0;
+  }
 }
