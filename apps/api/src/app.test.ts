@@ -51,6 +51,7 @@ describe("app", () => {
       "/api/home",
       "/api/live/snapshot",
       "/api/live/stream",
+      "/api/me/favourites",
       "/api/sessions/{sessionKey}",
       "/api/sessions/{sessionKey}/laps",
       "/api/sessions/{sessionKey}/pit-stops",
@@ -78,6 +79,27 @@ describe("app", () => {
       message: "Something went wrong",
     });
     await app.close();
+  });
+
+  it("counts visitors behind a proxy apart, and ignores forged addresses without one", async () => {
+    const url = "/api/calendar/1999";
+    const from = (app: ReturnType<typeof buildApp>, ip: string) =>
+      app.inject({ url, headers: { "x-forwarded-for": ip } }).then((r) => r.statusCode);
+    const proxied = buildApp({
+      env: { ...env, RATE_LIMIT_PER_MINUTE: 1, TRUST_PROXY_HOPS: 1 },
+      db,
+      live,
+    });
+    expect(await from(proxied, "203.0.113.1")).toBe(400);
+    expect(await from(proxied, "203.0.113.2")).toBe(400);
+    // Only the address the proxy itself added counts.
+    expect(await from(proxied, "198.51.100.9, 203.0.113.1")).toBe(429);
+    await proxied.close();
+
+    const direct = buildApp({ env: { ...env, RATE_LIMIT_PER_MINUTE: 1 }, db, live });
+    expect(await from(direct, "203.0.113.1")).toBe(400);
+    expect(await from(direct, "203.0.113.2")).toBe(429);
+    await direct.close();
   });
 
   it("rate limits the API but not /healthz", async () => {

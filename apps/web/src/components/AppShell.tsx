@@ -20,7 +20,7 @@ export function AppShell() {
         </Link>
         <nav
           aria-label="Primary"
-          className="-mx-1.5 min-[360px]:-mx-2 flex items-center sm:mx-0 sm:gap-1"
+          className="order-1 -mx-1.5 flex w-full items-center min-[360px]:-mx-2 sm:order-none sm:mx-0 sm:w-auto sm:gap-1"
         >
           <Link to="/live" className={navClass} activeProps={activeProps}>
             Live
@@ -35,6 +35,13 @@ export function AppShell() {
             Calendar
           </Link>
         </nav>
+        <Link
+          to="/profile"
+          className={`${navClass} ml-auto`}
+          activeProps={{ ...activeProps, className: `${activeProps.className} ml-auto` }}
+        >
+          Profile
+        </Link>
       </header>
       <main className="flex-1 p-[18px]">
         <Outlet />

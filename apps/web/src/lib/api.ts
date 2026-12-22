@@ -4,6 +4,7 @@ import type {
   DriverProfile,
   DriverSeason,
   DriverStandings,
+  Home,
   Lap,
   PitStop,
   RaceControlMessage,
@@ -30,8 +31,20 @@ export class ApiError extends Error {
   }
 }
 
-async function get<T>(path: string, signal: AbortSignal): Promise<T> {
-  const res = await fetch(`${API_BASE}/api${path}`, { signal });
+export async function request<T>(
+  path: string,
+  options: { signal?: AbortSignal; method?: string; token?: string; body?: unknown } = {},
+): Promise<T> {
+  const { signal, method = "GET", token, body } = options;
+  const headers: Record<string, string> = {};
+  if (token !== undefined) headers["authorization"] = `Bearer ${token}`;
+  if (body !== undefined) headers["content-type"] = "application/json";
+  const res = await fetch(`${API_BASE}/api${path}`, {
+    method,
+    headers,
+    ...(signal ? { signal } : {}),
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as { message?: string } | null;
     throw new ApiError(res.status, body?.message ?? `The API answered ${res.status}`);
@@ -40,8 +53,9 @@ async function get<T>(path: string, signal: AbortSignal): Promise<T> {
 }
 
 const query = <T>(path: string) =>
-  queryOptions({ queryKey: [path], queryFn: ({ signal }) => get<T>(path, signal) });
+  queryOptions({ queryKey: [path], queryFn: ({ signal }) => request<T>(path, { signal }) });
 
+export const homeQuery = query<Home>("/home");
 export const calendarQuery = (season: number) => query<Calendar>(`/calendar/${season}`);
 export const resultsQuery = (sessionKey: number) =>
   query<Result[]>(`/sessions/${sessionKey}/results`);

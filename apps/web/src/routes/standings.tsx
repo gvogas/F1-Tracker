@@ -2,6 +2,7 @@ import type { DriverRef, TeamRef } from "@slipstream/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link, createRoute } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { Favourite } from "../components/Favourite";
 import { LineChart } from "../components/LineChart";
 import type { Series } from "../components/chartLayout";
 import { ResultsMatrix } from "../components/ResultsMatrix";
@@ -225,7 +226,8 @@ function Overview<R extends Row>({
                   <span className="flex items-center gap-2">
                     <TeamBar team={row.team} />
                     <span className="min-w-0">
-                      {name(row)}
+                      {name(row)}{" "}
+                      <Favourite driverId={row.driver?.id ?? null} teamId={row.team?.id} />
                       {row.driver && row.team && (
                         <span className="ml-2 hidden text-xs text-muted xl:inline">
                           {row.team.name}

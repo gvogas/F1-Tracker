@@ -7,10 +7,18 @@ const weekdayTime = new Intl.DateTimeFormat(undefined, {
   hour: "2-digit",
   minute: "2-digit",
 });
+const dayTime = new Intl.DateTimeFormat(undefined, {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+});
 
 export const timeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
 export const formatDates = (from: string, to: string): string =>
   dayMonth.formatRange(new Date(from), new Date(to));
+export const formatDayTime = (at: string): string => dayTime.format(new Date(at));
 export const formatSessionTime = (at: string): string => weekdayTime.format(new Date(at));
 
 const HOUR_MS = 3_600_000;

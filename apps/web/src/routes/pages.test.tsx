@@ -4,14 +4,16 @@ import {
   DriverProfileDto,
   DriverSeasonDto,
   DriverStandingsDto,
+  HomeDto,
   ResultDto,
   SeasonRacesDto,
 } from "@slipstream/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../lib/api";
+import { favouritesStore } from "../lib/favourites";
 import { createAppRouter } from "../router";
 
 const redBull = { id: "red_bull", name: "Red Bull", colour: "#3671c6" };
@@ -207,6 +209,53 @@ const responses: Record<string, unknown> = {
   }),
 };
 
+const result = (position: number, driver: typeof ver, timeMs: number) => ({
+  position,
+  driver,
+  team: redBull,
+  grid: position,
+  status: "Finished",
+  points: 0,
+  timeMs,
+  gapMs: timeMs - 5_504_742,
+  q1Ms: null,
+  q2Ms: null,
+  q3Ms: null,
+});
+const race = {
+  ...session(11, "race", "Race", "2024-03-02T15:00:00.000Z"),
+  meeting: bahrain,
+  circuit,
+};
+const home = HomeDto.parse({
+  live: null,
+  next: {
+    ...session(20, "practice", "Practice 1", "2024-03-05T14:30:00.000Z"),
+    meeting: jeddah,
+    circuit,
+    forecast: [{ at: "2024-03-05T14:00:00.000Z", tempC: 24.4, rainProb: 5, windKmh: 12 }],
+  },
+  leaders: {
+    season: 2024,
+    round: 1,
+    drivers: [{ position: 1, points: 26, wins: 1, driver: ver, team: redBull }],
+    constructors: [{ position: 1, points: 44, wins: 1, team: redBull }],
+  },
+  latestRace: {
+    session: race,
+    podium: [result(1, ver, 5_504_742), result(2, per, 5_527_199)],
+    battles: [
+      {
+        position: 1,
+        ahead: result(1, ver, 5_504_742),
+        behind: result(2, per, 5_527_199),
+        gapMs: 22_457,
+      },
+    ],
+  },
+});
+responses["/api/home"] = home;
+
 const NOW = Date.parse("2024-03-03T12:00:00Z");
 
 beforeEach(() => {
@@ -245,12 +294,51 @@ const cells = (row: HTMLElement) =>
     .getAllByRole("cell")
     .map((c) => c.textContent);
 
+describe("home", () => {
+  it("counts down to the next session and offers the latest race", async () => {
+    open("/");
+    expect(await screen.findByRole("heading", { name: "Saudi Arabian Grand Prix" })).toBeDefined();
+    expect(screen.getByRole("timer").textContent).toBe("02 days02 hours30 min00 sec");
+    expect(screen.getByText(/Forecast: 24°C, 5% chance of rain/)).toBeDefined();
+    const replay = screen.getByRole("link", { name: "Watch the replay" });
+    expect(replay.getAttribute("href")).toBe("/replay/11");
+    expect(screen.getByText("22.457")).toBeDefined();
+  });
+
+  it("points to live timing while a session is on", async () => {
+    responses["/api/home"] = { ...home, live: { ...race, name: "Qualifying" } };
+    try {
+      open("/");
+      const link = await screen.findByRole("link", { name: "Open live timing" });
+      expect(link.getAttribute("href")).toBe("/live");
+    } finally {
+      responses["/api/home"] = home;
+    }
+  });
+});
+
+describe("profile", () => {
+  it("marks the favourites chosen there", async () => {
+    const router = open("/profile");
+    await screen.findByRole("option", { name: "Sergio Pérez" });
+    fireEvent.change(screen.getByLabelText("Driver"), { target: { value: "perez" } });
+    // Without a Supabase project there are no accounts to offer.
+    expect(screen.queryByRole("button", { name: /Sign in/ })).toBeNull();
+    await act(() => router.navigate({ to: "/standings/{-$season}" }));
+    const [table] = await screen.findAllByRole("table");
+    const row = within(table!).getByRole("row", { name: /Pérez/ });
+    expect(within(row).getByRole("img", { name: "Favourite" })).toBeDefined();
+    expect(within(table!).getAllByRole("img", { name: "Favourite" })).toHaveLength(1);
+    favouritesStore.setState({ driverId: null, teamId: null });
+  });
+});
+
 describe("standings", () => {
   it("shows the current season's drivers, points gaps and race matrix", async () => {
     open("/standings");
     const [table] = await screen.findAllByRole("table");
     const rows = within(table!).getAllByRole("row").slice(1);
-    expect(cells(rows[1]!)).toEqual(["2", "Sergio PérezRed Bull", "0", "-33", "18"]);
+    expect(cells(rows[1]!)).toEqual(["2", "Sergio Pérez Red Bull", "0", "-33", "18"]);
 
     const matrix = await screen.findByRole("region", { name: "Race results by round" });
     expect(cells(within(matrix).getByRole("row", { name: /Pérez/ }))).toEqual(["2", "DNF"]);
