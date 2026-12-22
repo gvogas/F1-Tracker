@@ -29,7 +29,7 @@ const {
 
 const TICK_MS = 500;
 /** An empty batch this often keeps listeners' clocks right when nothing happens. */
-const KEEPALIVE_MS = 5_000;
+export const KEEPALIVE_MS = 5_000;
 
 /** The latest finished race with laps stored, or null. */
 export async function findLatestRace(db: Db, now: Date): Promise<number | null> {
@@ -141,46 +141,43 @@ export interface BroadcastDeps {
 
 /**
  * Plays a stored session at 1× on a loop until aborted. The playhead comes from the wall
- * clock alone, so a restarted worker carries on where the broadcast would have been.
+ * clock alone, so a restarted worker carries on where the broadcast would have been. Every
+ * lap of the loop reads the session again: a sync may have replaced its rows.
  */
-export async function runReplayBroadcast(
+export async function runReplayBroadcast(deps: BroadcastDeps, sessionKey: number): Promise<void> {
+  while (!deps.signal.aborted) await playToEnd(deps, sessionKey);
+}
+
+async function playToEnd(
   { db, publisher, signal, now = Date.now, tickMs = TICK_MS }: BroadcastDeps,
   sessionKey: number,
 ): Promise<void> {
   const { start, end, initial, events } = await loadTimeline(db, sessionKey);
   const playhead = () => start + (now() % (end - start));
 
-  const jump = async (t: number): Promise<number> => {
-    const next = firstAfter(events, t);
-    const state = liveReducer(initial, {
-      at: t,
-      events: events.slice(0, next).map((e) => e.event),
-    }) as LiveState;
-    await publisher.publish(t, [{ type: "reset", state }]);
-    return next;
-  };
-
+  if (signal.aborted) return;
   let at = playhead();
-  let index = signal.aborted ? 0 : await jump(at);
+  let index = firstAfter(events, at);
+  const state = liveReducer(initial, {
+    at,
+    events: events.slice(0, index).map((e) => e.event),
+  }) as LiveState;
+  await publisher.publish(at, [{ type: "reset", state }]);
   let published = at;
   while (!signal.aborted) {
     await sleep(tickMs, signal);
     if (signal.aborted) return;
     const t = playhead();
-    if (t < at) {
-      index = await jump(t);
+    if (t < at) return;
+    const next = firstAfter(events, t);
+    if (next > index || t - published >= KEEPALIVE_MS) {
+      await publisher.publish(
+        t,
+        events.slice(index, next).map((e) => e.event),
+      );
       published = t;
-    } else {
-      const next = firstAfter(events, t);
-      if (next > index || t - published >= KEEPALIVE_MS) {
-        await publisher.publish(
-          t,
-          events.slice(index, next).map((e) => e.event),
-        );
-        published = t;
-      }
-      index = next;
     }
+    index = next;
     at = t;
   }
 }

@@ -5,13 +5,18 @@ import {
   type LiveEvent,
   type LiveState,
 } from "@slipstream/shared";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { RouterContextProvider, createMemoryHistory } from "@tanstack/react-router";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PlaybackClock } from "../../live/clock";
 import { PlaybackContext, createDashboardStore } from "../../live/store";
+import { createAppRouter } from "../../router";
+import { FocusPanel } from "./FocusPanel";
 import { PlaybackBar } from "./PlaybackBar";
 import { RaceControl } from "./RaceControl";
 import { SessionBar } from "./SessionBar";
+import { RacePanels } from "./RacePanels";
 import { Tower } from "./Tower";
 
 const team = { id: "red_bull", name: "Red Bull", colour: "#3671c6" };
@@ -184,7 +189,103 @@ describe("session panels", () => {
   });
 });
 
+describe("race panels", () => {
+  it("shows the last lap of the cars that finish after the winner", () => {
+    const { store, show } = setUp([
+      { type: "lap-count", current: 2, total: 2 },
+      ...["verstappen", "leclerc"].map((driverId): LiveEvent => ({
+        type: "timing",
+        driverId,
+        lap: 2,
+      })),
+    ]);
+    const lap = (driverId: string, lapNumber: number, startedAt: number) => ({
+      driverId,
+      lapNumber,
+      lapMs: 1_000,
+      startedAt: new Date(startedAt).toISOString(),
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+    client.setQueryData(
+      ["/sessions/1/laps"],
+      [
+        lap("verstappen", 1, 0),
+        lap("leclerc", 1, 300),
+        lap("verstappen", 2, 1_000),
+        lap("leclerc", 2, 1_300),
+      ],
+    );
+    client.setQueryData(["/sessions/1/stints"], []);
+    const at = (t: number) =>
+      act(() => store.setState((s) => ({ live: { ...s.live!, mode: "replay", at: t } })));
+    at(2_100);
+    const { container } = show(
+      <QueryClientProvider client={client}>
+        <RacePanels />
+      </QueryClientProvider>,
+    );
+    const drawn = () => container.querySelector("svg")!.innerHTML;
+    const before = drawn();
+    at(2_200);
+    expect(drawn()).toBe(before);
+    at(2_400);
+    expect(drawn()).not.toBe(before);
+  });
+});
+
+describe("FocusPanel", () => {
+  it("returns to the driver's row on closing", () => {
+    const { store, show } = setUp([timing("verstappen", 1, 0)]);
+    store.setState({ focus: "sainz" });
+    show(
+      <QueryClientProvider client={new QueryClient()}>
+        <RouterContextProvider router={createAppRouter(createMemoryHistory())}>
+          <Tower />
+          <FocusPanel />
+        </RouterContextProvider>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(store.getState().focus).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "sainz" }));
+  });
+});
+
 describe("PlaybackBar", () => {
+  it("counts from a start that is not on a whole second", () => {
+    const { store, show } = setUp([]);
+    const start = 1_700_000_000_437;
+    store.setState((s) => ({ live: { ...s.live!, at: start } }));
+    const clock = new PlaybackClock(start, start + 60_437);
+    show(
+      <PlaybackBar
+        replay={{
+          store,
+          now: () => start,
+          clock,
+          timeline: {
+            start,
+            end: start + 60_437,
+            laps: [{ lap: 1, at: start + 1_500 }],
+            statuses: [],
+            events: [],
+          } as never,
+          retry: null,
+        }}
+      />,
+    );
+    const slider = screen.getByRole<HTMLInputElement>("slider");
+    expect(slider.getAttribute("aria-valuetext")).toBe("0:00");
+    act(() => store.setState((s) => ({ live: { ...s.live!, at: start + 1_999 } })));
+    expect(slider.getAttribute("aria-valuetext")).toBe("Lap 1, 0:01");
+    // Neither is the end.
+    act(() => {
+      clock.seek(clock.end);
+      store.setState((s) => ({ live: { ...s.live!, at: clock.end } }));
+    });
+    expect(screen.getByRole("button", { name: "Replay" })).toBeDefined();
+  });
+
   it("plays, changes speed, scrubs and jumps to a lap", () => {
     const { store, show } = setUp([]);
     const clock = new PlaybackClock(0, 600_000, () => 0);

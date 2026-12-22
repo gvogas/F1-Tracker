@@ -12,6 +12,7 @@
     "start": "node dist/server.js"
   },
   "dependencies": {
+    "@fastify/compress": "^9.4.2",
     "@fastify/cors": "^11.4.3",
     "@fastify/etag": "^6.2.2",
     "@fastify/rate-limit": "^11.3.1",

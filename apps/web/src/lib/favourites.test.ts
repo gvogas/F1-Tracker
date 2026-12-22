@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { favouritesStore, isFavourite, setFavourites, syncFavourites } from "./favourites";
 
-const auth = vi.hoisted(() => ({ token: null as string | null }));
+const auth = vi.hoisted(() => ({ token: null as string | null, signOut: () => {} }));
 vi.mock("./auth", () => ({
   onSignIn: () => undefined,
+  onSignOut: (listener: () => void) => (auth.signOut = listener),
   accessToken: () => Promise.resolve(auth.token),
 }));
 
@@ -44,11 +45,24 @@ describe("favourites", () => {
 
   it("come from the account on signing in, or go to it when it has none", async () => {
     favouritesStore.setState({ driverId: "leclerc" });
-    await syncFavourites("t");
+    await syncFavourites("t", true);
     expect(account).toEqual({ driverId: "leclerc", teamId: null });
     account = { driverId: "sainz", teamId: "haas" };
-    await syncFavourites("t");
+    await syncFavourites("t", false);
     expect(favouritesStore.getState()).toEqual({ driverId: "sainz", teamId: "haas" });
+  });
+
+  it("stay cleared when another device cleared them", async () => {
+    favouritesStore.setState({ driverId: "leclerc" });
+    await syncFavourites("t", false);
+    expect(favouritesStore.getState()).toEqual({ driverId: null, teamId: null });
+    expect(calls.map((c) => c.method)).toEqual(["GET"]);
+  });
+
+  it("leave the browser on signing out, so the next account does not get them", () => {
+    favouritesStore.setState({ driverId: "leclerc" });
+    auth.signOut();
+    expect(favouritesStore.getState()).toEqual({ driverId: null, teamId: null });
   });
 
   it("mark the driver, and both drivers of the team", () => {

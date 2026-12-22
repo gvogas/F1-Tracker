@@ -47,14 +47,14 @@ function Sectors({ driver }: { driver: LiveDriver }) {
   );
 }
 
-function Bar({ label, value, colour }: { label: string; value: number; colour: string }) {
+function Bar({ label, value, colour }: { label: string; value: number | null; colour: string }) {
   return (
     <div className="grid grid-cols-[4.5rem_1fr_2.5rem] items-center gap-2 text-xs">
       <span className="text-muted">{label}</span>
       <span aria-hidden="true" className="h-2 bg-bg-2">
-        <span className="block h-full" style={{ width: `${value}%`, background: colour }} />
+        <span className="block h-full" style={{ width: `${value ?? 0}%`, background: colour }} />
       </span>
-      <span className="tabular text-right">{value}%</span>
+      <span className="tabular text-right">{value === null ? "–" : `${value}%`}</span>
     </div>
   );
 }
@@ -91,7 +91,7 @@ function CarData({ driverId }: { driverId: string }) {
               car?.drsOpen ? "border-sector-green text-sector-green" : "border-line text-muted"
             }`}
           >
-            DRS {car?.drsOpen ? "open" : "closed"}
+            DRS {car ? (car.drsOpen ? "open" : "closed") : "–"}
           </p>
         )}
         <p>
@@ -102,8 +102,8 @@ function CarData({ driverId }: { driverId: string }) {
         </p>
       </div>
       <div className="grid gap-1.5">
-        <Bar label="Throttle" value={car?.throttle ?? 0} colour="var(--color-sector-green)" />
-        <Bar label="Brake" value={car?.brake ?? 0} colour="var(--color-red)" />
+        <Bar label="Throttle" value={car?.throttle ?? null} colour="var(--color-sector-green)" />
+        <Bar label="Brake" value={car?.brake ?? null} colour="var(--color-red)" />
       </div>
     </div>
   );
@@ -121,9 +121,17 @@ export function FocusPanel() {
   const { stint } = driver;
   const age = tyreAge(driver);
   const leading = driver.position === 1;
+  const close = () => {
+    store.setState({ focus: null });
+    // The button is about to go: carry on from the driver's row in the timing.
+    document
+      .querySelector<HTMLElement>(`[data-driver="${CSS.escape(driver.driver.id)}"] button`)
+      ?.focus({ preventScroll: true });
+  };
   return (
     <section
       aria-label="Driver in focus"
+      data-sheet={picked ? "open" : undefined}
       className={`min-w-0 border border-line bg-bg-1 max-dash:fixed max-dash:inset-x-0 max-dash:bottom-0 max-dash:z-10 max-dash:max-h-[60vh] max-dash:overflow-y-auto max-dash:border-x-0 max-dash:border-t-2 max-dash:border-t-muted ${
         picked ? "" : "max-dash:hidden"
       }`}
@@ -141,7 +149,7 @@ export function FocusPanel() {
         </div>
         <button
           type="button"
-          onClick={() => store.setState({ focus: null })}
+          onClick={close}
           className="cursor-pointer self-start border border-line px-2 py-1 text-xs hover:bg-bg-2 dash:hidden"
         >
           Close

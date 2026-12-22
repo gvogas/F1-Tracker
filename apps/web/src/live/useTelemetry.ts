@@ -11,6 +11,8 @@ export type TelemetryStatus = "ready" | TelemetryPending["status"] | "loading" |
 export function usePositionSource(session: SessionDetail | undefined): {
   source: PositionSource | null;
   status: TelemetryStatus;
+  /** Where on the outline the start line is, as a part of its length. */
+  origin: number;
 } {
   const index = useLive((live) => windowOf(live.at));
   // There is no GPS in the live feed.
@@ -43,7 +45,9 @@ export function usePositionSource(session: SessionDetail | undefined): {
   const status = !recorded
     ? "unavailable"
     : (current?.status ?? (first.isError ? "error" : "loading"));
-  return { source, status };
+  // The first viewer's session was loaded before its GPS had shown where the start line is.
+  const transform = current?.status === "ready" ? current.transform : null;
+  return { source, status, origin: transform?.startFraction ?? start?.fraction ?? 0 };
 }
 
 /** The focused driver's car data around now, or null while there is none. */

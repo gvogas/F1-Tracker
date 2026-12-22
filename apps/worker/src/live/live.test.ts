@@ -3,11 +3,20 @@ import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { LIVE_CHANNEL, LIVE_HELLO_CHANNEL, schema } from "@slipstream/db";
 import { startTestDb } from "@slipstream/db/testing";
-import { LiveBatchDto, liveReducer, type LiveBatch, type LiveState } from "@slipstream/shared";
-import { eq } from "drizzle-orm";
+import {
+  LiveBatchDto,
+  liveReducer,
+  newLiveDriver,
+  newLiveState,
+  type LiveBatch,
+  type LiveEvent,
+  type LiveState,
+} from "@slipstream/shared";
+import { and, eq } from "drizzle-orm";
 import { findLatestRace, loadTimeline, runReplayBroadcast } from "./broadcast.js";
-import { runLiveSession } from "./liveSession.js";
+import { resolveLiveEntries, runLiveSession } from "./liveSession.js";
 import { createPublisher, type Publisher } from "./publisher.js";
+import { createRecorder } from "./recorder.js";
 import { findLiveSession, startLive } from "./supervisor.js";
 
 const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
@@ -172,9 +181,15 @@ describe("replay broadcast", () => {
     expect(heard.fold()).toEqual(publisher.state);
     expect(heard.batches.filter((b) => b.events[0]?.type === "reset")).toHaveLength(1);
 
+    // Meanwhile a sync has replaced a lap: the next time round shows it.
+    const firstLap = and(eq(schema.laps.sessionKey, RACE), eq(schema.laps.lapNumber, 1));
+    await testDb.db.update(schema.laps).set({ lapMs: 1_900 }).where(firstLap);
     clock = length * 1_001;
     await vi.waitFor(() => expect(heard.fold()?.at).toBe(start));
     expect(heard.fold()?.drivers["max_verstappen"]).toMatchObject({ retired: false, lap: null });
+    clock += 7_500;
+    await vi.waitFor(() => expect(heard.fold()?.best.lapMs).toBe(1_900));
+    await testDb.db.update(schema.laps).set({ lapMs: 2_000 }).where(firstLap);
     stop.abort();
     await running;
     await heard.unlisten();
@@ -400,6 +415,101 @@ describe("live session", () => {
     );
     expect(outcome).toBe("failed");
     expect(publisher.state).toBeNull();
+  });
+});
+
+describe("createRecorder", () => {
+  const SESSION = NEXT;
+  const entries = [
+    { driverNumber: 1, id: "max_verstappen", code: "VER", team: "red_bull" },
+    { driverNumber: 16, id: "leclerc", code: "LEC", team: "ferrari" },
+  ].map(({ driverNumber, id, code, team }) => ({
+    driverNumber,
+    driver: { id, code, firstName: "", lastName: id, headshotUrl: null },
+    team: { id: team, name: team, colour: null },
+  }));
+  const T = at("2024-03-09T17:10:00Z").getTime();
+  const base = newLiveState({
+    mode: "live",
+    session: {
+      sessionKey: SESSION,
+      kind: "race",
+      name: "Race",
+      meeting: { meetingKey: 1230, season: 2024, round: 2, name: "Saudi Arabian Grand Prix" },
+    },
+    at: T,
+    drivers: entries.map((e) => newLiveDriver(e.driverNumber, e.driver, e.team)),
+  });
+  beforeEach(async () => {
+    await testDb.db.delete(schema.laps).where(eq(schema.laps.sessionKey, SESSION));
+    await testDb.db.delete(schema.raceControl).where(eq(schema.raceControl.sessionKey, SESSION));
+  });
+
+  it("files a lap under its number wherever the counter falls in the batch", async () => {
+    const record = await createRecorder(testDb.db, SESSION, entries);
+    const count = (driverId: string, lap: number, when: number): LiveEvent => ({
+      type: "timing",
+      driverId,
+      lap,
+      lapStartedAt: when,
+    });
+    const lap = (driverId: string): LiveEvent => ({ type: "lap", driverId, lapMs: 90_000 });
+    // Both finish lap 5. One counter arrives just before the end of the batch, the other later.
+    const events = [
+      count("leclerc", 5, T - 89_900),
+      lap("max_verstappen"),
+      count("max_verstappen", 6, T),
+      lap("leclerc"),
+    ];
+    const state = liveReducer(base, { at: T + 120, events })!;
+    await record(events, state);
+    const rows = await testDb.db
+      .select()
+      .from(schema.laps)
+      .where(eq(schema.laps.sessionKey, SESSION));
+    expect(rows.map((r) => r.lapNumber)).toEqual([5, 5]);
+  });
+
+  it("keeps two messages from the same second, and repeats neither", async () => {
+    const flag = (sector: number): LiveEvent => ({
+      type: "race-control",
+      message: {
+        at: T,
+        lapNumber: 5,
+        category: "Flag",
+        flag: "YELLOW",
+        scope: "Sector",
+        message: `YELLOW IN TRACK SECTOR ${sector}`,
+      },
+    });
+    const first = await createRecorder(testDb.db, SESSION, entries);
+    await first([flag(3)], base);
+    await first([flag(4)], base);
+    const reconnected = await createRecorder(testDb.db, SESSION, entries);
+    await reconnected([flag(3), flag(4)], base);
+    const rows = await testDb.db
+      .select()
+      .from(schema.raceControl)
+      .where(eq(schema.raceControl.sessionKey, SESSION));
+    expect(rows).toHaveLength(2);
+  });
+});
+
+describe("resolveLiveEntries", () => {
+  it("knows the field in the first weekend of a season, and who has moved", async () => {
+    const entries = await resolveLiveEntries(
+      testDb.db,
+      2025,
+      {
+        "3": { RacingNumber: "3", LastName: "Verstappen", TeamName: "Red Bull Racing" },
+        "16": { RacingNumber: "16", LastName: "Leclerc", TeamName: "Red Bull" },
+      },
+      log,
+    );
+    expect(entries.map((e) => [e.driverNumber, e.driver.id, e.team?.id])).toEqual([
+      [3, "max_verstappen", "red_bull"],
+      [16, "leclerc", "red_bull"],
+    ]);
   });
 });
 

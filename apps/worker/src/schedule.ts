@@ -1,9 +1,9 @@
-import { and, asc, eq, gt, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, lte, notExists, or, sql } from "drizzle-orm";
 import type { PgBoss } from "pg-boss";
 import { schema, type Db } from "@slipstream/db";
 import { isDeferred } from "./jobs/runJob.js";
 
-const { sessions, meetings, circuits } = schema;
+const { sessions, meetings, circuits, ingestionRuns } = schema;
 
 export type QueueAdmin = Pick<PgBoss, "getQueue" | "deleteQueue" | "createQueue" | "updateQueue">;
 
@@ -13,6 +13,8 @@ const BASE_QUEUE_OPTIONS = {
   retryDelayMax: 3600,
   expireInSeconds: 3600,
 };
+/** OpenF1 and Jolpica publish a session some hours after it; retry for about half a day. */
+const SESSION_QUEUE_OPTIONS = { ...BASE_QUEUE_OPTIONS, retryLimit: 14 };
 /** Jolpica publishes a round's standings some hours after the race; retry for ~a day. */
 const STANDINGS_QUEUE_OPTIONS = {
   ...BASE_QUEUE_OPTIONS,
@@ -43,7 +45,7 @@ export async function ensureQueues(boss: QueueAdmin): Promise<void> {
   };
   await ensure("sync:calendar", undefined, BASE_QUEUE_OPTIONS);
   await ensure("sync:forecasts", undefined, BASE_QUEUE_OPTIONS);
-  await ensure("sync:session-light", "short", BASE_QUEUE_OPTIONS);
+  await ensure("sync:session-light", "short", SESSION_QUEUE_OPTIONS);
   await ensure("sync:standings", "short", STANDINGS_QUEUE_OPTIONS);
   await ensure("hydrate:telemetry", "short", { ...BASE_QUEUE_OPTIONS, retryLimit: 3 });
 }
@@ -96,19 +98,40 @@ export function planPostSessionJobs(session: PostSessionInput): PlannedJob[] {
   return plan;
 }
 
-/** Enqueues post-session jobs for sessions that have not ended yet; returns the job count. */
+/** How far back a session that was never synced is still picked up. A backfill does the rest. */
+const CATCH_UP_MS = 3 * DAY_MS;
+
+/**
+ * Enqueues post-session jobs for sessions that have not ended yet, and for recent ones that were
+ * never synced, for example because the worker was down. Returns the job count.
+ */
 export async function enqueuePostSessionJobs(
   db: Db,
   sender: JobSender,
   now: Date,
 ): Promise<number> {
-  const future = await db
+  const synced = db
+    .select()
+    .from(ingestionRuns)
+    .where(
+      and(
+        eq(ingestionRuns.job, "sync:session-light"),
+        eq(ingestionRuns.status, "succeeded"),
+        sql`${ingestionRuns.params} = jsonb_build_object('sessionKey', ${sessions.sessionKey})`,
+      ),
+    );
+  const due = await db
     .select({ sessionKey: sessions.sessionKey, kind: sessions.kind, endsAt: sessions.endsAt })
     .from(sessions)
-    .where(gt(sessions.endsAt, now))
+    .where(
+      or(
+        gt(sessions.endsAt, now),
+        and(gt(sessions.endsAt, new Date(now.getTime() - CATCH_UP_MS)), notExists(synced)),
+      ),
+    )
     .orderBy(asc(sessions.endsAt));
   let count = 0;
-  for (const session of future) {
+  for (const session of due) {
     for (const job of planPostSessionJobs(session)) {
       await sender.send(queueName(job.name), job.data, {
         startAfter: job.startAfter,

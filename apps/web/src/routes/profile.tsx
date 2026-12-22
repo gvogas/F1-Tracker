@@ -32,7 +32,8 @@ const buttonClass =
 
 function AccountPanel() {
   const { status, name } = useAuth();
-  const [failed, setFailed] = useState(false);
+  // GitHub sends the browser back with an error when someone declines.
+  const [failed, setFailed] = useState(() => new URLSearchParams(location.search).has("error"));
   const run = (action: () => Promise<void>) => {
     setFailed(false);
     action().catch(() => setFailed(true));
@@ -64,7 +65,8 @@ function AccountPanel() {
         )}
         {failed && (
           <p role="alert" className="w-full">
-            That did not work. Try again in a moment.
+            {status === "signed-in" ? "Signing out did not work." : "You were not signed in."} Try
+            again in a moment.
           </p>
         )}
       </div>
@@ -104,7 +106,7 @@ const byName = <T,>(items: T[], name: (item: T) => string): T[] =>
 /** This season's field, joined by last season's until the first race has been run. */
 function useField() {
   const season = currentSeason();
-  const [now, before, teamsNow, teamsBefore] = useQueries({
+  const queries = useQueries({
     queries: [
       driverStandingsQuery(season),
       driverStandingsQuery(season - 1),
@@ -112,11 +114,16 @@ function useField() {
       constructorStandingsQuery(season - 1),
     ],
   });
+  const [now, before, teamsNow, teamsBefore] = queries;
   const pick = <T extends { standings: unknown[] }>(a: T | undefined, b: T | undefined) =>
     a && a.standings.length > 0 ? a : b;
   const drivers: DriverStandings["standings"] = pick(now.data, before.data)?.standings ?? [];
   const teams = pick(teamsNow.data, teamsBefore.data)?.standings ?? [];
+  const missing = drivers.length === 0 || teams.length === 0;
+  const failed = queries.filter((q) => q.isError);
   return {
+    /** Set when a list could not be loaded. */
+    retry: missing && failed.length > 0 ? () => failed.forEach((q) => void q.refetch()) : null,
     drivers: byName(
       drivers.map((s) => s.driver),
       (d) => d.lastName,
@@ -130,7 +137,7 @@ function useField() {
 
 function FavouritesPanel() {
   const { driverId, teamId } = useFavourites();
-  const { drivers, teams } = useField();
+  const { drivers, teams, retry } = useField();
   const [failed, setFailed] = useState(false);
   const change = (patch: Parameters<typeof setFavourites>[0]) => {
     setFailed(false);
@@ -160,6 +167,14 @@ function FavouritesPanel() {
             </option>
           ))}
         </Field>
+        {retry && (
+          <p role="alert" className="text-sm sm:col-span-2">
+            The drivers and teams could not be loaded.{" "}
+            <button type="button" onClick={retry} className="cursor-pointer underline">
+              Try again
+            </button>
+          </p>
+        )}
         <p className="text-xs text-muted sm:col-span-2">
           Favourites are marked with ★ in the timing, on the map and in the standings. The dashboard
           opens on your driver.

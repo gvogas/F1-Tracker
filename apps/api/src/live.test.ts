@@ -118,6 +118,15 @@ describe("live stream", () => {
     expect(await res.json()).toEqual({ seq: 0, state: null });
   });
 
+  it("limits the streams of one address, and has no HEAD route", async () => {
+    const streams = await Promise.all(Array.from({ length: 20 }, () => open()));
+    expect(streams.every((s) => s.res.status === 200)).toBe(true);
+    expect((await fetch(`${origin}/api/live/stream`)).status).toBe(503);
+    await streams[0]!.res.body?.cancel().catch(() => undefined);
+    const head = await fetch(`${origin}/api/live/stream`, { method: "HEAD" });
+    expect(head.status).toBe(404);
+  });
+
   it("closes open streams on shutdown", async () => {
     const { next } = await open();
     await next();
@@ -154,6 +163,11 @@ describe("followBroadcast", () => {
     const snapshot: LiveSnapshot = hub.snapshot();
     expect(snapshot.state?.lap).toEqual({ current: 9, total: 57 });
     expect(onError).toHaveBeenCalledTimes(1);
+
+    // A batch never arrived: ask for the whole state again.
+    expect(hello).toHaveBeenCalledTimes(1);
+    await sql.notify(LIVE_CHANNEL, JSON.stringify(batch(5, lapCount(11))));
+    await vi.waitFor(() => expect(hello).toHaveBeenCalledTimes(2));
     await broadcast.stop();
   });
 });

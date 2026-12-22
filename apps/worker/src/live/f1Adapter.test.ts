@@ -215,6 +215,32 @@ describe("createF1Adapter", () => {
     expect(feed.state.lap).toEqual({ current: 19, total: 57 });
   });
 
+  it("clears the chequered flag when the next part of qualifying starts", () => {
+    const f = follow();
+    const flag = (Flag: string) => ({
+      Messages: { "9": { Utc: "2024-03-02T15:18:00", Category: "Flag", Flag, Message: Flag } },
+    });
+    f.update("RaceControlMessages", flag("CHEQUERED"));
+    expect(f.state.trackStatus).toBe("finished");
+    f.update("RaceControlMessages", flag("GREEN"));
+    expect(f.state.trackStatus).toBe("clear");
+  });
+
+  it("reads qualifying gaps from the part that is on", () => {
+    const f = follow();
+    f.update("TimingData", { SessionPart: 2 });
+    f.update(
+      "TimingData",
+      line("16", {
+        Stats: {
+          "0": { TimeDiffToFastest: "+0.900" },
+          "1": { TimeDiffToFastest: "+0.250", TimeDifftoPositionAhead: "+0.100" },
+        },
+      }),
+    );
+    expect(f.state.drivers["leclerc"]).toMatchObject({ gapToLeaderMs: 250, intervalMs: 100 });
+  });
+
   it("ignores topics and shapes it does not know", () => {
     const feed = follow();
     expect(feed.update("Position.z", "gzipped")).toEqual([]);

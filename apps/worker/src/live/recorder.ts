@@ -1,4 +1,4 @@
-import { eq, max, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { schema, type Db } from "@slipstream/db";
 import type { LiveEvent, LiveState } from "@slipstream/shared";
 import type { LiveEntry } from "./f1Adapter.js";
@@ -15,11 +15,12 @@ export async function createRecorder(db: Db, sessionKey: number, entries: LiveEn
   );
   if (values.length > 0) await db.insert(sessionEntries).values(values).onConflictDoNothing();
   // The feed repeats every message on connecting; take up where the last connection stopped.
-  const [last] = await db
-    .select({ at: max(raceControl.at) })
+  const stored = await db
+    .select({ at: raceControl.at, message: raceControl.message })
     .from(raceControl)
     .where(eq(raceControl.sessionKey, sessionKey));
-  let lastMessage = last?.at?.getTime() ?? -Infinity;
+  const keyOf = (at: number, message: string | null) => `${at} ${message}`;
+  const known = new Set(stored.map((m) => keyOf(m.at.getTime(), m.message)));
 
   return async function record(events: LiveEvent[], state: LiveState): Promise<void> {
     const moved = new Set<string>();
@@ -36,8 +37,11 @@ export async function createRecorder(db: Db, sessionKey: number, entries: LiveEn
         }
       } else if (event.type === "lap" && !initial) lapped.add(event.driverId);
       else if (event.type === "stint") refitted.add(event.driverId);
-      else if (event.type === "race-control" && event.message.at > lastMessage) {
-        messages.push({ ...event.message, sessionKey, at: new Date(event.message.at) });
+      else if (event.type === "race-control") {
+        const { at, message } = event.message;
+        // Times are to the second, so two messages can share one.
+        if (known.has(keyOf(at, message))) continue;
+        messages.push({ ...event.message, sessionKey, at: new Date(at) });
       } else if (event.type === "weather" && !initial) {
         samples.push({ ...event.sample, sessionKey, at: new Date(event.sample.at) });
       }
@@ -61,8 +65,9 @@ export async function createRecorder(db: Db, sessionKey: number, entries: LiveEn
     }));
     const lapRows = driversOf(lapped).flatMap(({ id, driver: d }) => {
       if (d.lap === null || d.lastLapMs === null) return [];
-      // The lap counter may arrive with the lap time or just after it.
-      const counted = d.lapStartedAt === state.at;
+      // The lap counter may arrive with the lap time or just after it. If it has, the driver
+      // is only moments into the lap it names.
+      const counted = d.lapStartedAt !== null && state.at - d.lapStartedAt < d.lastLapMs / 2;
       const lapNumber = counted ? d.lap - 1 : d.lap;
       if (lapNumber < 1) return [];
       return [
@@ -121,7 +126,7 @@ export async function createRecorder(db: Db, sessionKey: number, entries: LiveEn
     if (samples.length > 0) await db.insert(weather).values(samples);
     if (messages.length > 0) {
       await db.insert(raceControl).values(messages);
-      lastMessage = Math.max(...messages.map((m) => m.at.getTime()));
+      for (const m of messages) known.add(keyOf(m.at.getTime(), m.message ?? null));
     }
   };
 }

@@ -2,7 +2,7 @@ import { formatGap, towerOrder, type Lap, type Stint } from "@slipstream/shared"
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { lapsQuery, stintsQuery } from "../../lib/api";
-import { gapsByLap, stintBars } from "../../live/analysis";
+import { gapsByLap, lapEnds, stintBars } from "../../live/analysis";
 import { focusOf, useLive, usePlayback } from "../../live/store";
 import { LineChart } from "../LineChart";
 import { Panel, QueryView } from "../ui";
@@ -39,7 +39,9 @@ export function RacePanels() {
 
 function GapChart({ laps }: { laps: Lap[] }) {
   const { store } = usePlayback();
-  const lap = useLive((s) => s.lap?.current ?? 0);
+  const ends = useMemo(() => lapEnds(laps), [laps]);
+  // By every car, not only the leader: the last ones finish after the leader's last lap.
+  const finished = useLive((s) => ends.findLastIndex((at) => at <= s.at));
   const focus = useLive(focusOf);
   const series = useMemo((): Series[] => {
     const live = store.getState().live!;
@@ -63,9 +65,9 @@ function GapChart({ laps }: { laps: Lap[] }) {
         },
       ];
     });
-    // Recomputed once a lap: nothing changes in between.
+    // Recomputed when a car finishes a lap: nothing changes in between.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [laps, lap, focus, store]);
+  }, [laps, finished, focus, store]);
   if (series.length === 0) {
     return <p className="px-3 py-10 text-center text-sm text-muted">Starts after the first lap.</p>;
   }
@@ -86,7 +88,7 @@ function GapChart({ laps }: { laps: Lap[] }) {
 
 function StintChart({ stints }: { stints: Stint[] }) {
   const { store } = usePlayback();
-  const lap = useLive((s) => s.lap?.current ?? 0);
+  const driven = useLive((s) => Object.values(s.drivers).reduce((sum, d) => sum + (d.lap ?? 0), 0));
   const rows = useMemo(() => {
     const live = store.getState().live!;
     const bars = stintBars(stints, live);
@@ -95,7 +97,7 @@ function StintChart({ stints }: { stints: Stint[] }) {
       return own ? [{ driver: d.driver, bars: own }] : [];
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stints, lap, store]);
+  }, [stints, driven, store]);
   const total = useLive((s) => s.lap?.total ?? s.lap?.current ?? 1);
   if (rows.length === 0) {
     return <p className="px-3 py-10 text-center text-sm text-muted">No tyres recorded yet.</p>;
@@ -107,7 +109,7 @@ function StintChart({ stints }: { stints: Stint[] }) {
           <span className="font-bold">{driver.code ?? driver.lastName}</span>
           <ol className="relative h-3.5 bg-bg-2">
             {bars.map((b) => {
-              const { letter, colour } = tyreLook(b.compound);
+              const { letter, colour, dark } = tyreLook(b.compound);
               const laps = b.to - b.from + 1;
               const text = `${tyreName(b.compound)}, laps ${b.from} to ${b.to}`;
               return (
@@ -119,7 +121,7 @@ function StintChart({ stints }: { stints: Stint[] }) {
                     left: `${((b.from - 1) / total) * 100}%`,
                     width: `${(laps / total) * 100}%`,
                     background: colour,
-                    ...(b.compound === "WET" ? { color: "var(--color-text)" } : {}),
+                    ...(dark ? { color: "var(--color-text)" } : {}),
                   }}
                 >
                   <span aria-hidden="true">{letter}</span>

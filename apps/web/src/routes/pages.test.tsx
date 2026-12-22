@@ -282,17 +282,39 @@ afterEach(() => {
 
 function open(path: string) {
   const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
+  const client = createQueryClient();
   render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  return router;
+  return { router, client };
 }
 const cells = (row: HTMLElement) =>
   within(row)
     .getAllByRole("cell")
     .map((c) => c.textContent);
+
+describe("pages that cannot be shown", () => {
+  it("says so for an unknown address, inside the app", async () => {
+    open("/nowhere");
+    expect(await screen.findByText("There is no such page")).toBeDefined();
+    expect(screen.getByRole("link", { name: "Standings" })).toBeDefined();
+  });
+
+  it("keeps the rest of the app when a page fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    responses["/api/home"] = { ...home, latestRace: {} };
+    try {
+      open("/");
+      expect(await screen.findByText("This page could not be shown")).toBeDefined();
+      expect(screen.getByRole("link", { name: "Standings" })).toBeDefined();
+    } finally {
+      responses["/api/home"] = home;
+      vi.restoreAllMocks();
+    }
+  });
+});
 
 describe("home", () => {
   it("counts down to the next session and offers the latest race", async () => {
@@ -318,8 +340,21 @@ describe("home", () => {
 });
 
 describe("profile", () => {
+  it("offers a retry when the lists cannot be loaded", async () => {
+    const working = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(() =>
+      Promise.resolve(Response.json({ message: "bad" }, { status: 400 })),
+    );
+    open("/profile");
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    vi.mocked(fetch).mockImplementation(working);
+    fireEvent.click(retry);
+    expect(await screen.findByRole("option", { name: "Sergio Pérez" })).toBeDefined();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("marks the favourites chosen there", async () => {
-    const router = open("/profile");
+    const { router } = open("/profile");
     await screen.findByRole("option", { name: "Sergio Pérez" });
     fireEvent.change(screen.getByLabelText("Driver"), { target: { value: "perez" } });
     // Without a Supabase project there are no accounts to offer.
@@ -330,6 +365,20 @@ describe("profile", () => {
     expect(within(row).getByRole("img", { name: "Favourite" })).toBeDefined();
     expect(within(table!).getAllByRole("img", { name: "Favourite" })).toHaveLength(1);
     favouritesStore.setState({ driverId: null, teamId: null });
+  });
+});
+
+describe("replay", () => {
+  it("lists testing, but not a cancelled round", async () => {
+    vi.setSystemTime(Date.parse("2024-06-01T00:00:00Z"));
+    const calendar = CalendarDto.parse(responses["/api/calendar/2024"]);
+    const cancelled = { ...calendar.meetings[0]!, meetingKey: 99, name: "Imola Grand Prix" };
+    vi.mocked(fetch).mockResolvedValue(
+      Response.json({ ...calendar, meetings: [...calendar.meetings, cancelled] }),
+    );
+    open("/replay?season=2024");
+    expect(await screen.findByText(/^Testing/)).toBeDefined();
+    expect(screen.queryByText("Imola Grand Prix")).toBeNull();
   });
 });
 
@@ -362,7 +411,7 @@ describe("standings", () => {
   });
 
   it("switches to constructors through the URL", async () => {
-    const router = open("/standings/2024");
+    const { router } = open("/standings/2024");
     fireEvent.click(await screen.findByRole("link", { name: "Constructors" }));
     expect(await screen.findByRole("columnheader", { name: "Team" })).toBeTruthy();
     expect(router.state.location.href).toBe("/standings/2024?view=constructors");
@@ -390,6 +439,17 @@ describe("standings", () => {
     );
     fireEvent.click(retry);
     expect(await screen.findByRole("columnheader", { name: "Team" })).toBeTruthy();
+  });
+
+  it("keeps showing what it has when a refresh fails", async () => {
+    const { client } = open("/standings/2024?view=constructors");
+    await screen.findByRole("columnheader", { name: "Team" });
+    vi.mocked(fetch).mockImplementation(() =>
+      Promise.resolve(Response.json({ message: "bad" }, { status: 400 })),
+    );
+    await act(() => client.refetchQueries());
+    expect(client.getQueryState(["/standings/2024/constructors"])?.status).toBe("error");
+    expect(screen.getByRole("columnheader", { name: "Team" })).toBeTruthy();
   });
 });
 

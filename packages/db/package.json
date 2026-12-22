@@ -24,7 +24,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "generate": "drizzle-kit generate",
-    "migrate": "tsx src/migrate.ts"
+    "migrate": "tsx src/migrate.ts",
+    "demo": "tsx seed/demo.ts"
   },
   "devDependencies": {
     "@slipstream/config": "workspace:*",

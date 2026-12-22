@@ -1,6 +1,6 @@
 import type { FastifyReply } from "fastify";
 import { z } from "zod";
-import { ApiErrorDto, FIRST_SEASON } from "@slipstream/shared";
+import { ApiErrorDto, EntityId, FIRST_SEASON } from "@slipstream/shared";
 import type { Db } from "@slipstream/db";
 
 export interface RouteDeps {
@@ -20,7 +20,7 @@ export const SessionParams = z.object({ sessionKey: pgInt });
 export const SeasonParams = z.object({
   season: z.coerce.number().int().min(FIRST_SEASON).max(2100),
 });
-export const DriverParams = z.object({ driverId: z.string().min(1).max(100) });
+export const DriverParams = z.object({ driverId: EntityId });
 
 export const badRequest = { 400: ApiErrorDto };
 export const notFound = { 400: ApiErrorDto, 404: ApiErrorDto };

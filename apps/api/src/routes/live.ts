@@ -6,6 +6,8 @@ import type { LiveHub } from "../liveHub.js";
 
 const HEARTBEAT_MS = 15_000;
 const MAX_CLIENTS = 1_000;
+/** Enough for a household or an office, too few to take every place. */
+const MAX_PER_ADDRESS = 20;
 /** A client this far behind is dropped; it reconnects and resumes or gets a snapshot. */
 const MAX_BUFFERED_BYTES = 1_000_000;
 
@@ -23,15 +25,16 @@ export const liveRoutes: FastifyPluginCallbackZod<LiveRouteDeps> = (
   { live, heartbeatMs = HEARTBEAT_MS },
   done,
 ) => {
-  const clients = new Set<ServerResponse>();
+  /** Each open stream and the address it came from. */
+  const clients = new Map<ServerResponse, string>();
 
   // One string per batch, however many clients there are.
   const unsubscribe = live.subscribe((batch) => {
     const text = delta(batch);
-    for (const client of clients) write(client, text);
+    for (const client of clients.keys()) write(client, text);
   });
   const heartbeat = setInterval(() => {
-    for (const client of clients) write(client, ": ping\n\n");
+    for (const client of clients.keys()) write(client, ": ping\n\n");
   }, heartbeatMs);
 
   function write(client: ServerResponse, text: string): void {
@@ -43,7 +46,7 @@ export const liveRoutes: FastifyPluginCallbackZod<LiveRouteDeps> = (
   app.addHook("preClose", (next) => {
     clearInterval(heartbeat);
     unsubscribe();
-    for (const client of clients) client.end();
+    for (const client of clients.keys()) client.end();
     next();
   });
 
@@ -65,6 +68,7 @@ export const liveRoutes: FastifyPluginCallbackZod<LiveRouteDeps> = (
   app.get(
     "/live/stream",
     {
+      exposeHeadRoute: false,
       schema: {
         tags: ["live"],
         summary: "Server-sent events: a `snapshot`, then a `delta` for every change",
@@ -75,7 +79,8 @@ export const liveRoutes: FastifyPluginCallbackZod<LiveRouteDeps> = (
       },
     },
     (req, reply) => {
-      if (clients.size >= MAX_CLIENTS) {
+      const mine = [...clients.values()].filter((ip) => ip === req.ip).length;
+      if (clients.size >= MAX_CLIENTS || mine >= MAX_PER_ADDRESS) {
         void reply.code(503).send({
           statusCode: 503,
           error: "Service Unavailable",
@@ -106,7 +111,7 @@ export const liveRoutes: FastifyPluginCallbackZod<LiveRouteDeps> = (
         const { seq, state } = live.snapshot();
         client.write(message("snapshot", seq, { state }));
       }
-      clients.add(client);
+      clients.set(client, req.ip);
     },
   );
   done();

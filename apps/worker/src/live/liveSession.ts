@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull, lte } from "drizzle-orm";
 import { schema, type Db } from "@slipstream/db";
 import {
   resolveEntries,
@@ -7,6 +7,7 @@ import {
   type OpenF1Entry,
 } from "@slipstream/shared";
 import type { Logger } from "../jobs/runJob.js";
+import { KEEPALIVE_MS } from "./broadcast.js";
 import { TOPICS, createF1Adapter, type F1Adapter, type LiveEntry } from "./f1Adapter.js";
 import type { Publisher } from "./publisher.js";
 import { createRecorder } from "./recorder.js";
@@ -31,7 +32,8 @@ export interface LiveSessionDeps {
 }
 
 /**
- * Matches the feed's car numbers to our drivers through everyone who has driven this season.
+ * Matches the feed's car numbers to our drivers through everyone who has driven this season or
+ * last: in the first weekend of a season nobody has yet.
  * A car that cannot be matched is left out rather than guessed.
  */
 export async function resolveLiveEntries(
@@ -51,8 +53,16 @@ export async function resolveLiveEntries(
     .innerJoin(meetings, eq(meetings.meetingKey, sessions.meetingKey))
     .innerJoin(drivers, eq(drivers.id, sessionEntries.driverId))
     .innerJoin(teams, eq(teams.id, sessionEntries.teamId))
-    .where(and(eq(meetings.season, season), isNotNull(meetings.round)))
+    .where(
+      and(
+        gte(meetings.season, season - 1),
+        lte(meetings.season, season),
+        isNotNull(meetings.round),
+      ),
+    )
     .orderBy(sessionEntries.driverId, desc(sessions.startsAt));
+
+  const allTeams = await db.select().from(teams);
 
   const cars = Object.values((driverList ?? {}) as Record<string, unknown>).flatMap(
     (d): OpenF1Entry[] => {
@@ -77,6 +87,7 @@ export async function resolveLiveEntries(
       number: String(k.driverNumber),
       constructorId: k.team.id,
     })),
+    teams: allTeams,
   });
   if (unresolved.length > 0) {
     log.warn("live: cars left out because no driver matched", {
@@ -84,8 +95,9 @@ export async function resolveLiveEntries(
     });
   }
   const byId = new Map(known.map((k) => [k.driver.id, k]));
-  return resolved.map(({ driver_number, driver_id }) => {
-    const { driver, team } = byId.get(driver_id)!;
+  return resolved.map(({ driver_number, driver_id, team_id }) => {
+    const { driver, team: last } = byId.get(driver_id)!;
+    const team = allTeams.find((t) => t.id === team_id) ?? last;
     const { id, code, firstName, lastName, headshotUrl } = driver;
     return {
       driverNumber: driver_number,
@@ -129,6 +141,9 @@ export async function runLiveSession(
     let early: Array<[topic: string, data: unknown, at: number]> = [];
     let pending: LiveEvent[] = [];
     let pendingAt = 0;
+    // Feed time of the last news, and when that was by our own clock.
+    let heard = { at: 0, wall: 0 };
+    let publishedAt = 0;
     const connection = new AbortController();
     let failure: Error | null = null;
 
@@ -156,6 +171,8 @@ export async function runLiveSession(
       for (const args of early) pending.push(...next.update(...args));
       pendingAt = early.at(-1)?.[2] ?? at;
       early = [];
+      heard = { at: pendingAt, wall: performance.now() };
+      publishedAt = heard.wall;
       adapter = next;
       failures = 0;
       log.info("live: following", { sessionKey, cars: entries.length });
@@ -163,10 +180,13 @@ export async function runLiveSession(
 
     let writing = Promise.resolve();
     const flush = setInterval(() => {
-      if (pending.length === 0) return;
+      const now = performance.now();
+      // Browsers take silence for a broken connection, so a quiet feed is passed on as such.
+      if (pending.length === 0 && (!adapter || now - publishedAt < KEEPALIVE_MS)) return;
       const events = pending;
-      const at = pendingAt;
+      const at = events.length > 0 ? pendingAt : heard.at + (now - heard.wall);
       pending = [];
+      publishedAt = now;
       writing = writing.then(() => store(at, events));
     }, FLUSH_MS);
 
@@ -188,6 +208,7 @@ export async function runLiveSession(
           }
           pending.push(...adapter.update(topic, data, at));
           pendingAt = at;
+          heard = { at, wall: performance.now() };
         },
       });
       if (failure) throw failure as Error;

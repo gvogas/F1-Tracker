@@ -34,6 +34,12 @@
     color: var(--color-text);
     font-family: var(--font-sans);
   }
+  /* Room to scroll the end of the page out from under the driver sheet. */
+  body:has([data-sheet="open"]) {
+    @variant max-dash {
+      padding-bottom: 60vh;
+    }
+  }
 }
 
 @utility tabular {

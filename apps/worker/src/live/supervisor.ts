@@ -30,7 +30,8 @@ export async function findLiveSession(db: Db, now: Date): Promise<number | null>
 }
 
 export interface LiveDeps extends Pick<DbClient, "db" | "sql"> {
-  feedUrl: string;
+  /** Null never goes live: only replays are broadcast. */
+  feedUrl: string | null;
   log?: Logger;
   now?: () => Date;
   checkMs?: number;
@@ -46,7 +47,9 @@ export async function startLive(deps: LiveDeps): Promise<{ stop(): Promise<void>
   const { db, sql, feedUrl, now = () => new Date(), checkMs = CHECK_MS } = deps;
   const log = deps.log ?? consoleLogger;
   const publisher = createPublisher({ db, sql }, log);
-  const hello = await sql.listen(LIVE_HELLO_CHANNEL, () => void publisher.announce());
+  const announce = () => void publisher.announce();
+  // Also on (re)connecting: an API that got back first asked while nobody was listening.
+  const hello = await sql.listen(LIVE_HELLO_CHANNEL, announce, announce);
 
   const stopping = new AbortController();
   let current: { target: Target; stop: AbortController; done: Promise<void> } | null = null;
@@ -54,7 +57,7 @@ export async function startLive(deps: LiveDeps): Promise<{ stop(): Promise<void>
 
   async function choose(): Promise<Target> {
     const at = now();
-    if (at.getTime() >= feedDownUntil) {
+    if (feedUrl !== null && at.getTime() >= feedDownUntil) {
       const live = await findLiveSession(db, at);
       if (live !== null) return { mode: "live", sessionKey: live };
     }
@@ -76,7 +79,7 @@ export async function startLive(deps: LiveDeps): Promise<{ stop(): Promise<void>
           {
             db,
             publisher,
-            url: feedUrl,
+            url: feedUrl!,
             signal: stop.signal,
             log,
             ...(deps.backoffMs === undefined ? {} : { backoffMs: deps.backoffMs }),
