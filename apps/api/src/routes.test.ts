@@ -11,6 +11,7 @@ import type {
   Home,
   Lap,
   Result,
+  SeasonRaces,
   SessionDetail,
   TimingWindow,
 } from "@slipstream/shared";
@@ -409,6 +410,21 @@ describe("REST routes", () => {
       const empty = await get<ConstructorStandings>("/api/standings/2025/constructors");
       expect(empty.body).toEqual({ season: 2025, round: null, standings: [] });
     });
+  });
+
+  it("returns every race's results in calendar order", async () => {
+    const { body } = await get<SeasonRaces>("/api/standings/2024/races");
+    expect(body.races.map((r) => [r.meeting.round, r.sessionKey, r.results.length])).toEqual([
+      [1, R1, 4],
+      [2, R2, 4],
+    ]);
+    expect(body.races[1]?.results[3]).toEqual({
+      driverId: "perez",
+      position: 4,
+      status: "Retired",
+      points: 0,
+    });
+    expect((await get<SeasonRaces>("/api/standings/2025/races")).body.races).toEqual([]);
   });
 
   describe("drivers", () => {

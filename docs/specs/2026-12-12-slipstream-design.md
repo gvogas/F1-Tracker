@@ -160,6 +160,7 @@ GET  /api/sessions/:sessionKey/telemetry?from&to&drivers=
        200 → packed chunks
        202 → { status: "queued"|"hydrating" } and enqueues hydrate:telemetry
 GET  /api/standings/:season/drivers|constructors   latest table, with per-round history
+GET  /api/standings/:season/races              every driver's result in every race
 GET  /api/drivers/:driverId                    profile + career summary
 GET  /api/drivers/:driverId/seasons/:season    results, stats, teammate head-to-head
 GET  /api/home                                 next session, standings leaders, latest race battles

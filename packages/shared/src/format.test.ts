@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatGap, formatInterval, formatLapTime, parseLapTime } from "./index.js";
+import { formatGap, formatInterval, formatLapTime, formatRaceTime, parseLapTime } from "./index.js";
 
 describe("parseLapTime", () => {
   it("parses m:ss.mmm and ss.mmm, and round-trips formatLapTime", () => {
@@ -56,5 +56,17 @@ describe("formatInterval", () => {
   });
   it("returns an em dash for null", () => {
     expect(formatInterval(null)).toBe("—");
+  });
+});
+
+describe("formatRaceTime", () => {
+  it("adds hours, padding the minutes", () => {
+    expect(formatRaceTime(5_504_742)).toBe("1:31:44.742");
+    expect(formatRaceTime(7_265_003)).toBe("2:01:05.003");
+    expect(formatRaceTime(3_600_000)).toBe("1:00:00.000");
+  });
+
+  it("reads as a lap time under an hour", () => {
+    expect(formatRaceTime(1_805_010)).toBe("30:05.010");
   });
 });
