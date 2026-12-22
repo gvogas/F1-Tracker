@@ -44,3 +44,10 @@ export function formatGap(ms: number | null, opts?: { lapped?: number }): string
 export function formatInterval(ms: number | null): string {
   return ms === null ? DASH : formatDelta(ms);
 }
+
+/** A race duration: h:mm:ss.mmm, or as a lap time when under an hour. */
+export function formatRaceTime(ms: number): string {
+  const hours = Math.floor(ms / 3_600_000);
+  if (hours === 0) return formatLapTime(ms);
+  return `${hours}:${formatLapTime(ms % 3_600_000).padStart(9, "0")}`;
+}

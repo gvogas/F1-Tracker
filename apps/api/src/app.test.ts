@@ -57,6 +57,7 @@ describe("app", () => {
       "/api/sessions/{sessionKey}/weather",
       "/api/standings/{season}/constructors",
       "/api/standings/{season}/drivers",
+      "/api/standings/{season}/races",
     ]);
     await app.close();
   });

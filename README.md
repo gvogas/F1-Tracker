@@ -24,6 +24,8 @@ On Windows, Testcontainers needs Docker's `resources\bin` directory on `PATH`. T
 
 With Postgres running and `DATABASE_URL` exported, `pnpm --filter @slipstream/api dev` serves the REST API on port 3000. Every route is documented at <http://localhost:3000/docs>.
 
+The web dev server on port 5173 forwards `/api` to it. When building the web app for a host that does not serve the API itself, set `VITE_API_URL` to the API's origin.
+
 ## Data sources
 
 | Source                                                          | Used for                                                             |

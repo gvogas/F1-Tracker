@@ -9,9 +9,6 @@ const numOrNull = z.number().nullable();
 const textOrNull = z.string().nullable();
 const instant = z.iso.datetime();
 
-/** First season with data. */
-export const FIRST_SEASON = 2023;
-
 export const ApiErrorDto = z.object({
   statusCode: int,
   error: z.string(),
@@ -204,6 +201,27 @@ export const ConstructorStandingsDto = z.object({
   standings: z.array(StandingDto.extend({ team: TeamRefDto })),
 });
 
+// ---- GET /api/standings/:season/races
+
+/** Every race with results so far, for the driver-by-race matrix. */
+export const SeasonRacesDto = z.object({
+  season: int,
+  races: z.array(
+    z.object({
+      sessionKey: int,
+      meeting: MeetingSummaryDto,
+      results: z.array(
+        z.object({
+          driverId: z.string(),
+          position: intOrNull,
+          status: textOrNull,
+          points: numOrNull,
+        }),
+      ),
+    }),
+  ),
+});
+
 // ---- GET /api/drivers/:driverId
 
 const TotalsDto = z.object({
@@ -325,6 +343,7 @@ export type TimingSample = z.infer<typeof TimingSampleDto>;
 export type TimingWindow = z.infer<typeof TimingWindowDto>;
 export type DriverStandings = z.infer<typeof DriverStandingsDto>;
 export type ConstructorStandings = z.infer<typeof ConstructorStandingsDto>;
+export type SeasonRaces = z.infer<typeof SeasonRacesDto>;
 export type DriverProfile = z.infer<typeof DriverProfileDto>;
 export type DriverSeason = z.infer<typeof DriverSeasonDto>;
 export type Home = z.infer<typeof HomeDto>;

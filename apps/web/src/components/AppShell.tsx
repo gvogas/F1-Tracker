@@ -4,13 +4,13 @@ export const DISCLAIMER =
   "Unofficial. Not associated with Formula 1 companies. F1 and related marks are trademarks of Formula One Licensing B.V.";
 
 const navClass =
-  "px-2 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-muted hover:text-text";
+  "px-1.5 py-1 min-[360px]:px-2 text-xs font-semibold uppercase tracking-[0.14em] text-muted hover:text-text";
 const activeProps = { className: `${navClass} text-text`, "aria-current": "page" as const };
 
 export function AppShell() {
   return (
     <div className="flex min-h-screen flex-col bg-bg-0 text-text">
-      <header className="flex h-14 items-center gap-6 border-b border-line bg-bg-1 px-[18px]">
+      <header className="flex min-h-14 flex-wrap items-center gap-x-6 gap-y-1 border-b border-line bg-bg-1 px-[18px] py-2">
         <Link
           to="/"
           className="flex items-center gap-2.5 text-[15px] font-extrabold tracking-[0.06em]"
@@ -18,7 +18,10 @@ export function AppShell() {
           <i aria-hidden="true" className="inline-block h-[22px] w-[9px] -skew-x-[18deg] bg-red" />
           <span>SLIPSTREAM</span>
         </Link>
-        <nav aria-label="Primary" className="flex items-center gap-1">
+        <nav
+          aria-label="Primary"
+          className="-mx-1.5 min-[360px]:-mx-2 flex items-center sm:mx-0 sm:gap-1"
+        >
           <Link to="/live" className={navClass} activeProps={activeProps}>
             Live
           </Link>
