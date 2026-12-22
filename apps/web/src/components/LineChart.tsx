@@ -1,16 +1,37 @@
-import { useState, type KeyboardEvent, type PointerEvent } from "react";
-import { formatPoints } from "../lib/resultLabel";
+import { useId, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { useWidth } from "../lib/useWidth";
 import { spreadLabels, ticks, type Series } from "./chartLayout";
 
-const HEIGHT = 340;
 const LABEL_OFFSET = 17;
 const GREY = "var(--color-dim)";
 
 const strokeOf = (s: Series) => (s.emphasised ? (s.colour ?? "var(--color-muted)") : GREY);
 
-/** Championship points after each round. Hover, or focus and use the arrow keys, to read values. */
-export function PointsChart({ series, title }: { series: Series[]; title: string }) {
+/**
+ * One line per series over a shared, evenly spaced x axis. Hover, or focus and use the arrow
+ * keys, to read values.
+ */
+export function LineChart({
+  series,
+  title,
+  unit,
+  format,
+  height: HEIGHT = 340,
+  max,
+  inverted = false,
+}: {
+  series: Series[];
+  title: string;
+  /** What one step along x is, e.g. "Round". */
+  unit: string;
+  format: (y: number) => string;
+  height?: number;
+  /** Cuts the y axis off here, so that one outlier does not flatten the rest. */
+  max?: number;
+  /** Puts zero at the top. */
+  inverted?: boolean;
+}) {
+  const clipId = useId();
   const [ref, width] = useWidth<HTMLDivElement>(640);
   const [active, setActive] = useState<number | null>(null);
 
@@ -20,45 +41,45 @@ export function PointsChart({ series, title }: { series: Series[]; title: string
   const longest = Math.max(0, ...emphasised.map((s) => s.label.length));
   const margin = { top: 14, right: LABEL_OFFSET + longest * 7 + 10, bottom: 26, left: 40 };
 
-  const rounds = [...new Set(series.flatMap((s) => s.history.map((h) => h.round)))].sort(
-    (a, b) => a - b,
+  const xs = [...new Set(series.flatMap((s) => s.history.map((h) => h.x)))].sort((a, b) => a - b);
+  const yTicks = ticks(
+    Math.min(max ?? Infinity, Math.max(0, ...series.flatMap((s) => s.history.map((h) => h.y)))),
   );
-  const yTicks = ticks(Math.max(0, ...series.flatMap((s) => s.history.map((h) => h.points))));
   const top = yTicks.at(-1)!;
   const innerWidth = Math.max(1, width - margin.left - margin.right);
   const innerHeight = HEIGHT - margin.top - margin.bottom;
-  const x = (round: number) =>
-    margin.left +
-    (rounds.length < 2 ? innerWidth : (rounds.indexOf(round) / (rounds.length - 1)) * innerWidth);
-  const y = (points: number) => margin.top + innerHeight * (1 - points / top);
+  const x = (value: number) =>
+    margin.left + (xs.length < 2 ? innerWidth : (xs.indexOf(value) / (xs.length - 1)) * innerWidth);
+  const y = (value: number) =>
+    margin.top + innerHeight * (inverted ? value / top : 1 - value / top);
 
   const ends = emphasised.map((s) => s.history.at(-1)!);
   const labelYs = spreadLabels(
-    ends.map((h) => y(h.points)),
+    ends.map((h) => y(Math.min(h.y, top))),
     15,
     margin.top,
     HEIGHT - margin.bottom,
   );
-  const labelEvery = Math.ceil(rounds.length / Math.max(1, Math.floor(innerWidth / 28)));
+  const labelEvery = Math.ceil(xs.length / Math.max(1, Math.floor(innerWidth / 28)));
 
-  const activeRound = active === null ? undefined : rounds[active];
+  const activeX = active === null ? undefined : xs[active];
   const readout =
-    activeRound === undefined
+    activeX === undefined
       ? []
       : emphasised
           .flatMap((s) => {
-            const at = s.history.find((h) => h.round === activeRound);
-            return at ? [{ series: s, points: at.points }] : [];
+            const at = s.history.find((h) => h.x === activeX);
+            return at ? [{ series: s, value: at.y }] : [];
           })
-          .sort((a, b) => b.points - a.points);
+          .sort((a, b) => (inverted ? a.value - b.value : b.value - a.value));
 
   const onPointerMove = (e: PointerEvent<SVGSVGElement>) => {
     const px = e.clientX - e.currentTarget.getBoundingClientRect().left - margin.left;
-    const i = Math.round((px / innerWidth) * (rounds.length - 1));
-    setActive(Math.min(rounds.length - 1, Math.max(0, i)));
+    const i = Math.round((px / innerWidth) * (xs.length - 1));
+    setActive(Math.min(xs.length - 1, Math.max(0, i)));
   };
   const onKeyDown = (e: KeyboardEvent) => {
-    const last = rounds.length - 1;
+    const last = xs.length - 1;
     const from = active ?? last;
     const to = {
       ArrowLeft: Math.max(0, from - 1),
@@ -73,7 +94,7 @@ export function PointsChart({ series, title }: { series: Series[]; title: string
   };
 
   const path = (s: Series) =>
-    s.history.map((h, i) => `${i === 0 ? "M" : "L"}${x(h.round)},${y(h.points)}`).join("");
+    s.history.map((h, i) => `${i === 0 ? "M" : "L"}${x(h.x)},${y(h.y)}`).join("");
 
   return (
     <div ref={ref} className="relative">
@@ -81,13 +102,13 @@ export function PointsChart({ series, title }: { series: Series[]; title: string
         width={width}
         height={HEIGHT}
         role="group"
-        aria-label={`${title}. Use the arrow keys to read each round.`}
+        aria-label={`${title}. Use the arrow keys to read each ${unit.toLowerCase()}.`}
         tabIndex={0}
         className="block touch-pan-y"
         onPointerMove={onPointerMove}
         onPointerLeave={() => setActive(null)}
         onFocus={(e) => {
-          if (e.currentTarget.matches(":focus-visible")) setActive(rounds.length - 1);
+          if (e.currentTarget.matches(":focus-visible")) setActive(xs.length - 1);
         }}
         onBlur={() => setActive(null)}
         onKeyDown={onKeyDown}
@@ -108,11 +129,11 @@ export function PointsChart({ series, title }: { series: Series[]; title: string
               textAnchor="end"
               className="tabular fill-muted text-[11px]"
             >
-              {t}
+              {format(t)}
             </text>
           </g>
         ))}
-        {rounds.map(
+        {xs.map(
           (r, i) =>
             i % labelEvery === 0 && (
               <text
@@ -126,18 +147,22 @@ export function PointsChart({ series, title }: { series: Series[]; title: string
               </text>
             ),
         )}
-        {activeRound !== undefined && (
+        {activeX !== undefined && (
           <line
-            x1={x(activeRound)}
-            x2={x(activeRound)}
+            x1={x(activeX)}
+            x2={x(activeX)}
             y1={margin.top}
             y2={HEIGHT - margin.bottom}
             stroke="var(--color-muted)"
           />
         )}
+        <clipPath id={clipId}>
+          <rect x={margin.left} y={margin.top - 2} width={innerWidth} height={innerHeight + 4} />
+        </clipPath>
         {[...context, ...emphasised.toReversed()].map((s) => (
           <path
             key={s.id}
+            clipPath={`url(#${clipId})`}
             d={path(s)}
             fill="none"
             stroke={strokeOf(s)}
@@ -148,7 +173,7 @@ export function PointsChart({ series, title }: { series: Series[]; title: string
         ))}
         {emphasised.map((s, i) => {
           const end = ends[i]!;
-          const [ex, ey, ly] = [x(end.round), y(end.points), labelYs[i]!];
+          const [ex, ey, ly] = [x(end.x), y(Math.min(end.y, top)), labelYs[i]!];
           return (
             <g key={s.id}>
               {Math.abs(ly - ey) > 1 && (
@@ -182,18 +207,20 @@ export function PointsChart({ series, title }: { series: Series[]; title: string
         aria-live="polite"
         className="pointer-events-none absolute top-3 border border-line bg-bg-2 px-3 py-2 text-xs empty:hidden"
         style={
-          activeRound === undefined
+          activeX === undefined
             ? undefined
-            : x(activeRound) > width / 2
-              ? { right: width - x(activeRound) + 12 }
-              : { left: x(activeRound) + 12 }
+            : x(activeX) > width / 2
+              ? { right: width - x(activeX) + 12 }
+              : { left: x(activeX) + 12 }
         }
       >
-        {activeRound !== undefined && (
+        {activeX !== undefined && (
           <>
-            <p className="mb-1 font-semibold">Round {activeRound}</p>
+            <p className="mb-1 font-semibold">
+              {unit} {activeX}
+            </p>
             <ul>
-              {readout.map(({ series: s, points }) => (
+              {readout.map(({ series: s, value }) => (
                 <li key={s.id} className="flex items-center gap-2">
                   <svg width="16" height="8" aria-hidden="true">
                     <line
@@ -205,9 +232,7 @@ export function PointsChart({ series, title }: { series: Series[]; title: string
                       strokeDasharray={s.dashed ? "5 3" : undefined}
                     />
                   </svg>
-                  <span className="tabular min-w-8 text-right font-bold">
-                    {formatPoints(points)}
-                  </span>
+                  <span className="tabular min-w-8 text-right font-bold">{format(value)}</span>
                   <span className="text-muted">{s.label}</span>
                 </li>
               ))}

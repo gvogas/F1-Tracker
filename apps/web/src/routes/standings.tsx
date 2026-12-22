@@ -2,7 +2,7 @@ import type { DriverRef, TeamRef } from "@slipstream/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link, createRoute } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { PointsChart } from "../components/PointsChart";
+import { LineChart } from "../components/LineChart";
 import type { Series } from "../components/chartLayout";
 import { ResultsMatrix } from "../components/ResultsMatrix";
 import { SeasonNotFound } from "../components/SeasonNotFound";
@@ -118,7 +118,7 @@ function Drivers({ season }: { season: number }) {
             colour: team?.colour ?? null,
             dashed,
             emphasised: i < EMPHASISED,
-            history,
+            history: history.map((h) => ({ x: h.round, y: h.points })),
           };
         });
         return (
@@ -154,7 +154,7 @@ function Constructors({ season }: { season: number }) {
           colour: team.colour,
           dashed: false,
           emphasised: i < EMPHASISED,
-          history,
+          history: history.map((h) => ({ x: h.round, y: h.points })),
         }));
         return (
           <Overview
@@ -248,7 +248,12 @@ function Overview<R extends Row>({
       </Panel>
       <Panel title="Points progression" note={`Top ${EMPHASISED} in colour`}>
         <div className="py-2">
-          <PointsChart series={series} title="Championship points after each round" />
+          <LineChart
+            series={series}
+            title="Championship points after each round"
+            unit="Round"
+            format={formatPoints}
+          />
         </div>
         <details className="border-t border-line">
           <summary className="cursor-pointer px-3 py-2 text-xs text-muted hover:text-text">
@@ -262,7 +267,7 @@ function Overview<R extends Row>({
 }
 
 function PointsTable({ series }: { series: Series[] }) {
-  const rounds = [...new Set(series.flatMap((s) => s.history.map((h) => h.round)))].sort(
+  const rounds = [...new Set(series.flatMap((s) => s.history.map((h) => h.x)))].sort(
     (a, b) => a - b,
   );
   return (
@@ -282,7 +287,7 @@ function PointsTable({ series }: { series: Series[] }) {
         </thead>
         <tbody>
           {series.map((s) => {
-            const at = new Map(s.history.map((h) => [h.round, h.points]));
+            const at = new Map(s.history.map((h) => [h.x, h.y]));
             return (
               <tr key={s.id}>
                 <th scope="row" className="sticky left-0 bg-bg-1 px-2 py-1 text-left">

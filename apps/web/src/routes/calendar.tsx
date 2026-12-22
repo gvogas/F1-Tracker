@@ -162,6 +162,15 @@ function MeetingRow({
       <div id={resultsId} hidden={!open}>
         {open && race && (
           <div className="border-t border-line bg-bg-0 sm:px-3">
+            <p className="px-2 pt-3 text-xs">
+              <Link
+                to="/replay/$sessionKey"
+                params={{ sessionKey: String(race.sessionKey) }}
+                className="text-text underline"
+              >
+                Watch the replay
+              </Link>
+            </p>
             <SessionResults sessionKey={race.sessionKey} season={meeting.season} />
           </div>
         )}
