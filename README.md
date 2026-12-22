@@ -20,6 +20,10 @@ pnpm test
 
 On Windows, Testcontainers needs Docker's `resources\bin` directory on `PATH`. The Docker Desktop installer normally adds it; restart your terminal after installing.
 
+## API
+
+With Postgres running and `DATABASE_URL` exported, `pnpm --filter @slipstream/api dev` serves the REST API on port 3000. Every route is documented at <http://localhost:3000/docs>.
+
 ## Data sources
 
 | Source                                                          | Used for                                                             |

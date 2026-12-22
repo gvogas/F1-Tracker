@@ -153,12 +153,13 @@ All routes are typed with Zod and documented as OpenAPI at `/docs`.
 GET  /healthz
 GET  /api/calendar/:season
 GET  /api/sessions/:sessionKey                 session + entries + circuit outline
-GET  /api/sessions/:sessionKey/laps|stints|race-control|results|weather
-GET  /api/sessions/:sessionKey/timing?from&to   timing_samples window
+GET  /api/sessions/:sessionKey/laps|stints|pit-stops|race-control|results|weather
+GET  /api/sessions/:sessionKey/timing?from&to   timing_samples in [from, to), at most 30 min,
+                                               plus each driver's state just before `from`
 GET  /api/sessions/:sessionKey/telemetry?from&to&drivers=
        200 → packed chunks
        202 → { status: "queued"|"hydrating" } and enqueues hydrate:telemetry
-GET  /api/standings/:season/drivers|constructors
+GET  /api/standings/:season/drivers|constructors   latest table, with per-round history
 GET  /api/drivers/:driverId                    profile + career summary
 GET  /api/drivers/:driverId/seasons/:season    results, stats, teammate head-to-head
 GET  /api/home                                 next session, standings leaders, latest race battles
@@ -179,7 +180,7 @@ PUT  /api/me/favourites            (auth)
 - A `requireUser` hook verifies the Supabase JWT (HS256 with `SUPABASE_JWT_SECRET`, or JWKS) and attaches `userId`.
 - Every route except `/api/me/*` is public.
 
-**Cross-cutting:** pino structured logs, a request ID, `@fastify/rate-limit`, CORS limited to the web origin, ETag and Cache-Control on historical endpoints (sessions that have finished are immutable).
+**Cross-cutting:** pino structured logs, a request ID, `@fastify/rate-limit`, CORS limited to the web origin, ETag and Cache-Control on historical endpoints (one hour once a session is a week old, 30 s before that or while it has no data).
 
 ---
 

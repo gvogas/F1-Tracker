@@ -4,6 +4,7 @@ const schema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   DATABASE_URL: z.url(),
   WEB_ORIGIN: z.url().default("http://localhost:5173"),
+  RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(300),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
 });
 
