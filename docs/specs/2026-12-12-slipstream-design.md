@@ -106,15 +106,15 @@
 - `laps` (session_key, driver_id, lap_number, lap_ms, s1_ms, s2_ms, s3_ms, pit_out, started_at). PK (session_key, driver_id, lap_number)
 - `stints` (session_key, driver_id, stint_number, compound, lap_start, lap_end, tyre_age_at_start)
 - `pit_stops` (session_key, driver_id, lap_number, duration_ms, at)
-- `timing_samples` (session_key, at, driver_id, position, gap_to_leader_ms, interval_ms). Feeds the replay tower
+- `timing_samples` (session_key, at, driver_id, position, gap_to_leader_ms, gap_to_leader_laps, interval_ms, interval_laps). Feeds the replay tower. Positions and intervals are merged, so each row is the driver's full state at `at`. Lapped cars have the `_laps` value instead of `_ms`
 - `race_control` (session_key, at, lap_number, category, flag, scope, message)
 - `weather` (session_key, at, air_c, track_c, humidity, wind_ms, wind_dir, rainfall)
-- `results` (session_key, driver_id, position, grid, status, points, time_ms, gap_ms)
+- `results` (session_key, driver_id, position, grid, status, points, time_ms, gap_ms, q1_ms, q2_ms, q3_ms). Races, sprints and qualifying
 - `driver_standings` and `constructor_standings` (season, round, entity_id, position, points, wins)
 
 **Telemetry (heavy data, fetched the first time a session is replayed)**
 - `location_chunks` (session_key, driver_id, t0, n, `xs` int2[], `ys` int2[], `dt` int2[]): one row per driver per 60 s window. Coordinates are quantised.
-- `car_chunks` (session_key, driver_id, t0, n, packed int2 arrays of speed, throttle, brake, gear, rpm and drs)
+- `car_chunks` (session_key, driver_id, t0, n, packed int2 arrays of dt, speed, throttle, brake, gear, rpm and drs)
 - Packing cuts storage by about 10× compared with a row per sample. That keeps a race at a few MB and fits Supabase's free tier.
 - **Eviction:** when total telemetry passes `TELEMETRY_BUDGET_MB`, the sessions with the oldest `last_accessed_at` move to `evicted`. Their chunks are deleted, and the next replay request fetches them again. The latest race is pinned so it's never evicted.
 
@@ -132,7 +132,7 @@
 |---|---|---|
 | `sync:calendar` | daily, cron | Jolpica schedule, then upsert meetings, sessions and circuits. Outlines come from the vendored f1-circuits GeoJSON |
 | `sync:forecasts` | every 3 h during race weeks | Open-Meteo hourly forecast at the circuit's coordinates, written to `weather_forecasts` |
-| `sync:session-light` | 45 min after each session ends (outside the OpenF1 live window), plus a one-off backfill for 2023 onward | OpenF1 laps, stints, pit, intervals, race_control and weather, plus Jolpica results. Replaces the provisional rows the live recorder wrote |
+| `sync:session-light` | 45 min after each session ends (outside the OpenF1 live window), plus a one-off backfill for 2023 onward | OpenF1 laps, stints, pit, position, intervals, race_control and weather, plus Jolpica results (race, sprint and qualifying). Recorded as `incomplete`, and retried, while OpenF1 has no drivers or laps. Replaces the provisional rows the live recorder wrote |
 | `sync:standings` | after each race's `sync:session-light` | Jolpica standings for the season |
 | `hydrate:telemetry` | on demand (the API enqueues it), singleton per session; deferred during live windows | OpenF1 location and car_data. If OpenF1 fails, it falls back to the F1 static archive (`Position.z` / `CarData.z`). Then pack into chunks, set status `ready`, then evict if over budget |
 | `live:signalr` | starts when a session is inside `[starts_at − 15 min, ends_at + 30 min]` | subscribes to the F1 Live Timing SignalR hub (no auth) and gets the initial state, then streams diffs. A source adapter translates the feed's topics into normalised `LiveEvent`s. Also records `timing_samples` and `race_control` provisionally. Reconnects with backoff |

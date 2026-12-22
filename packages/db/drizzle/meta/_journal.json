@@ -15,6 +15,13 @@
       "when": 1797144399358,
       "tag": "0001_uneven_captain_cross",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797911877199,
+      "tag": "0002_timing_quali_telemetry_gaps",
+      "breakpoints": true
     }
   ]
 }

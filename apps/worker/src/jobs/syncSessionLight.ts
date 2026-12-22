@@ -1,15 +1,17 @@
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull, or } from "drizzle-orm";
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 import { schema, type Db } from "@slipstream/db";
 import {
   JolpicaConstructors,
   JolpicaDrivers,
+  JolpicaQualifying,
   JolpicaResults,
   JolpicaSprintResults,
   OpenF1Driver,
   OpenF1Interval,
   OpenF1Lap,
   OpenF1Pit,
+  OpenF1Position,
   OpenF1RaceControl,
   OpenF1Stint,
   OpenF1Weather,
@@ -21,8 +23,10 @@ import { getOpenF1List } from "../upstream/openf1.js";
 import { consoleLogger, runJob, type Logger } from "./runJob.js";
 import { upsertDrivers, upsertTeams } from "./upsertReference.js";
 import {
+  headshots,
   mapLaps,
   mapPits,
+  mapQualifying,
   mapRaceControl,
   mapResults,
   mapSamples,
@@ -65,7 +69,12 @@ export interface SessionLightCounts {
   unresolved: number;
 }
 
-export type SyncSessionLightResult = SessionLightCounts | { deferredUntil: Date };
+export type SyncSessionLightResult =
+  | (SessionLightCounts & {
+      /** Set when OpenF1 has no drivers or laps for the session yet, so it must be synced again. */
+      incomplete?: string;
+    })
+  | { deferredUntil: Date };
 
 const ZERO: SessionLightCounts = {
   laps: 0,
@@ -118,6 +127,7 @@ export async function syncSessionLight(
       const stintRows = await getOpenF1List(openf1, "/stints", q, OpenF1Stint);
       const pitRows = await getOpenF1List(openf1, "/pit", q, OpenF1Pit);
       const intervalRows = await getOpenF1List(openf1, "/intervals", q, OpenF1Interval);
+      const positionRows = await getOpenF1List(openf1, "/position", q, OpenF1Position);
       const rcRows = await getOpenF1List(openf1, "/race_control", q, OpenF1RaceControl);
       const weatherRows = await getOpenF1List(openf1, "/weather", q, OpenF1Weather);
 
@@ -139,7 +149,7 @@ export async function syncSessionLight(
         if (r === round) thisRound = mapResults(resolverRaces, sessionKey);
       }
 
-      let resultRows: ReturnType<typeof mapResults> = [];
+      let resultRows: Array<typeof results.$inferInsert> = [];
       if (kind === "race") resultRows = thisRound ?? [];
       else if (kind === "sprint") {
         const sprint = await jolpica.get(
@@ -148,6 +158,13 @@ export async function syncSessionLight(
           JolpicaSprintResults,
         );
         resultRows = mapResults(sprint, sessionKey);
+      } else if (kind === "qualifying") {
+        const qualifying = await jolpica.get(
+          `/${season}/${round}/qualifying.json`,
+          seasonQ,
+          JolpicaQualifying,
+        );
+        resultRows = mapQualifying(qualifying, sessionKey);
       }
 
       const { resolved, unresolved } = resolveEntries({
@@ -178,16 +195,18 @@ export async function syncSessionLight(
       const lapsOut = mapLaps(lapRows, driverIdOf, sessionKey);
       const stintsOut = mapStints(stintRows, driverIdOf, sessionKey);
       const pitsOut = mapPits(pitRows, driverIdOf, sessionKey);
-      const samplesOut = mapSamples(intervalRows, driverIdOf, sessionKey);
+      const samplesOut = mapSamples(intervalRows, positionRows, driverIdOf, sessionKey);
       const rcOut = mapRaceControl(rcRows, sessionKey);
       const weatherOut = mapWeather(weatherRows, sessionKey);
 
+      const headshotOf = headshots(of1Drivers, driverIdOf);
       const driverValues = jolDrivers.map((d) => ({
         id: d.driverId,
         code: d.code ?? null,
         firstName: d.givenName,
         lastName: d.familyName,
         nationality: d.nationality ?? null,
+        headshotUrl: headshotOf.get(d.driverId) ?? null,
       }));
       const teamValues = jolTeams.map((t) => ({
         id: t.constructorId,
@@ -195,6 +214,7 @@ export async function syncSessionLight(
         colour: colours.get(t.constructorId) ?? null,
       }));
 
+      let samplesWritten = samplesOut.rows.length;
       await db.transaction(async (tx) => {
         const insertChunks = async <T extends object>(
           insert: (rows: T[]) => PromiseLike<unknown>,
@@ -248,9 +268,32 @@ export async function syncSessionLight(
         await replace(pitStops, pitsOut.rows, pitRows.length, (r) =>
           tx.insert(pitStops).values(r).onConflictDoNothing(),
         );
-        await replace(timingSamples, samplesOut.rows, intervalRows.length, (r) =>
-          tx.insert(timingSamples).values(r),
-        );
+        // Samples merge two endpoints. If one came back empty, replacing would erase what it
+        // supplied last time, so keep the stored rows in that case.
+        const lost = [
+          ...(positionRows.length === 0 ? [isNotNull(timingSamples.position)] : []),
+          ...(intervalRows.length === 0
+            ? [isNotNull(timingSamples.gapToLeaderMs), isNotNull(timingSamples.gapToLeaderLaps)]
+            : []),
+        ];
+        const [wouldLose] =
+          lost.length === 0
+            ? []
+            : await tx
+                .select({ id: timingSamples.id })
+                .from(timingSamples)
+                .where(and(eq(timingSamples.sessionKey, sessionKey), or(...lost)))
+                .limit(1);
+        if (wouldLose) {
+          ctx.log.warn("sync:session-light kept stored samples: positions or intervals are empty", {
+            sessionKey,
+          });
+          samplesWritten = 0;
+        } else {
+          await replace(timingSamples, samplesOut.rows, samplesOut.rows.length, (r) =>
+            tx.insert(timingSamples).values(r),
+          );
+        }
         await replace(raceControl, rcOut, rcRows.length, (r) => tx.insert(raceControl).values(r));
         await replace(weather, weatherOut, weatherRows.length, (r) => tx.insert(weather).values(r));
         await replace(results, resultRows, resultRows.length, (r) =>
@@ -262,7 +305,7 @@ export async function syncSessionLight(
         laps: lapsOut.rows.length,
         stints: stintsOut.rows.length,
         pits: pitsOut.rows.length,
-        samples: samplesOut.rows.length,
+        samples: samplesWritten,
         raceControl: rcOut.length,
         weather: weatherOut.length,
         results: resultRows.length,
@@ -277,6 +320,15 @@ export async function syncSessionLight(
           counts.weather +
           counts.results,
       );
+      const missing = [
+        ...(of1Drivers.length === 0 ? ["drivers"] : []),
+        ...(lapRows.length === 0 ? ["laps"] : []),
+      ];
+      if (missing.length > 0) {
+        const incomplete = `OpenF1 has no ${missing.join(" or ")} for session ${sessionKey} yet`;
+        ctx.log.warn(`sync:session-light incomplete: ${incomplete}`);
+        return { ...counts, incomplete };
+      }
       return counts;
     },
     { sessionKey },

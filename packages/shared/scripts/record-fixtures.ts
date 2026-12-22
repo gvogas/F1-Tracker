@@ -56,6 +56,16 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (process.argv[2] === "position-9472") {
+    save("openf1", "position-9472", await openf1(`position?session_key=${BAHRAIN_RACE}`));
+    return;
+  }
+
+  if (process.argv[2] === "qualifying-2024-r1") {
+    save("jolpica", "qualifying-2024-r1", await jolpica("2024/1/qualifying.json?limit=100"));
+    return;
+  }
+
   // --- OpenF1: whole-list fixtures
   save("openf1", "meetings-2023", await openf1("meetings?year=2023"));
   save("openf1", "sessions-2023", await openf1("sessions?year=2023"));

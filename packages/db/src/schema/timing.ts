@@ -64,6 +64,11 @@ export const pitStops = pgTable(
   (t) => [primaryKey({ columns: [t.sessionKey, t.driverId, t.lapNumber] })],
 ).enableRLS();
 
+/**
+ * Each row is a driver's full tower state at `at` (OpenF1 positions and intervals merged),
+ * so the latest row per driver at or before t is the tower at t. For a lapped car the
+ * *_ms gap is null and the matching *_laps column holds the laps down.
+ */
 export const timingSamples = pgTable(
   "timing_samples",
   {
@@ -73,7 +78,9 @@ export const timingSamples = pgTable(
     driverId: driverFk(),
     position: integer("position"),
     gapToLeaderMs: integer("gap_to_leader_ms"),
+    gapToLeaderLaps: integer("gap_to_leader_laps"),
     intervalMs: integer("interval_ms"),
+    intervalLaps: integer("interval_laps"),
   },
   (t) => [index("timing_samples_session_at_idx").on(t.sessionKey, t.at)],
 ).enableRLS();
@@ -120,6 +127,10 @@ export const results = pgTable(
     points: real("points"),
     timeMs: integer("time_ms"),
     gapMs: integer("gap_ms"),
+    // Qualifying only; null for the segments a driver did not reach or set a time in.
+    q1Ms: integer("q1_ms"),
+    q2Ms: integer("q2_ms"),
+    q3Ms: integer("q3_ms"),
   },
   (t) => [primaryKey({ columns: [t.sessionKey, t.driverId] })],
 ).enableRLS();

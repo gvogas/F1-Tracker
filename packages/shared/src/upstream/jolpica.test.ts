@@ -6,6 +6,7 @@ import {
   JolpicaConstructorStandings,
   JolpicaDriverStandings,
   JolpicaDrivers,
+  JolpicaQualifying,
   JolpicaResults,
   JolpicaSchedule,
   JolpicaSprintResults,
@@ -45,6 +46,23 @@ describe("Jolpica schemas", () => {
     };
     const sprint = JolpicaSprintResults.parse(body);
     expect(sprint[0]?.Results).toHaveLength(races[0]?.Results.length ?? -1);
+  });
+
+  it("unwraps qualifying results, allowing missing segments", () => {
+    const [race] = JolpicaResults.parse(loadFixture("jolpica", "results-2024-r2"));
+    const { Results = [], ...rest } = race ?? {};
+    const QualifyingResults = Results.slice(0, 2).map(({ number, position, ...r }, i) => ({
+      number,
+      position,
+      Driver: r.Driver,
+      Constructor: r.Constructor,
+      Q1: "1:28.171",
+      ...(i === 0 ? { Q2: "1:28.033", Q3: "1:27.472" } : {}),
+    }));
+    const out = JolpicaQualifying.parse({
+      MRData: { RaceTable: { Races: [{ ...rest, QualifyingResults }] } },
+    });
+    expect(out[0]?.QualifyingResults.map((r) => r.Q3)).toEqual(["1:27.472", undefined]);
   });
 
   it("fails when MRData is malformed", () => {

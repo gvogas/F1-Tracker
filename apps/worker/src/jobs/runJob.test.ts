@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { schema } from "@slipstream/db";
 import { startTestDb } from "@slipstream/db/testing";
-import { runJob, type Logger } from "./runJob.js";
+import { failStaleRuns, runJob, type Logger } from "./runJob.js";
 
 const { ingestionRuns } = schema;
 
@@ -31,6 +31,32 @@ describe("runJob", () => {
     );
     const rows = await rowsFor("deferred-job");
     expect(rows[0]?.status).toBe("deferred");
+  });
+
+  it("records an incomplete result with its reason", async () => {
+    await runJob(
+      testDb.db,
+      "incomplete-job",
+      () => Promise.resolve({ incomplete: "no laps yet" }),
+      undefined,
+      silent,
+    );
+    const rows = await rowsFor("incomplete-job");
+    expect(rows[0]).toMatchObject({ status: "incomplete", error: "no laps yet" });
+  });
+
+  it("fails runs left open by a dead process, but not recent or finished ones", async () => {
+    const now = new Date("2024-03-02T12:00:00Z");
+    const ago = (h: number) => new Date(now.getTime() - h * 3_600_000);
+    await testDb.db.insert(ingestionRuns).values([
+      { job: "stale-old", status: "running", startedAt: ago(3) },
+      { job: "stale-recent", status: "running", startedAt: ago(1) },
+      { job: "stale-done", status: "succeeded", startedAt: ago(3) },
+    ]);
+    expect(await failStaleRuns(testDb.db, now)).toBe(1);
+    expect((await rowsFor("stale-old"))[0]).toMatchObject({ status: "failed", finishedAt: now });
+    expect((await rowsFor("stale-recent"))[0]?.status).toBe("running");
+    expect((await rowsFor("stale-done"))[0]?.status).toBe("succeeded");
   });
 
   it("records success with accumulated rows_written and params", async () => {

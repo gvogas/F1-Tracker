@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, lt } from "drizzle-orm";
 import { schema, type Db } from "@slipstream/db";
 
 const { ingestionRuns } = schema;
@@ -26,6 +26,29 @@ function errorText(err: unknown): string {
 /** Jobs that skip themselves (e.g. inside a live window) return `{ deferredUntil }`. */
 export function isDeferred(result: unknown): result is { deferredUntil: Date } {
   return typeof result === "object" && result !== null && "deferredUntil" in result;
+}
+
+/** Jobs that ran cleanly but found upstream not ready return `{ incomplete: reason }`. */
+export function isIncomplete(result: unknown): result is { incomplete: string } {
+  return typeof result === "object" && result !== null && "incomplete" in result;
+}
+
+/** Queued jobs expire after an hour, so a run still open after this long belongs to a dead process. */
+const STALE_RUN_MS = 2 * 3_600_000;
+
+/** Closes runs left in `running` by a killed process; returns how many. */
+export async function failStaleRuns(db: Db, now = new Date()): Promise<number> {
+  const rows = await db
+    .update(ingestionRuns)
+    .set({ status: "failed", error: "abandoned: the process stopped mid-run", finishedAt: now })
+    .where(
+      and(
+        eq(ingestionRuns.status, "running"),
+        lt(ingestionRuns.startedAt, new Date(now.getTime() - STALE_RUN_MS)),
+      ),
+    )
+    .returning({ id: ingestionRuns.id });
+  return rows.length;
 }
 
 /** Runs `fn` with ingestion_runs bookkeeping; rethrows on failure. */
@@ -69,8 +92,10 @@ export async function runJob<T>(
     await db
       .update(ingestionRuns)
       .set({
-        status: isDeferred(result) ? "deferred" : "succeeded",
+        status: isDeferred(result) ? "deferred" : isIncomplete(result) ? "incomplete" : "succeeded",
         rowsWritten: rows,
+        // Clears "abandoned" if a run outlived failStaleRuns' cut-off after all.
+        error: isIncomplete(result) ? result.incomplete : null,
         finishedAt: new Date(),
       })
       .where(eq(ingestionRuns.id, run.id));
